@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      # Proves the app bundles for Android (catches missing imports and bad config).
+      - run: npx expo export --platform android
+      # Checks Expo package versions. Allowed to fail so a network hiccup doesn't block a merge.
+      - run: npx expo-doctor
+        continue-on-error: true

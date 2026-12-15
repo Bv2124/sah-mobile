@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { View } from "react-native";
 import { errorMessage } from "@/api/errors";
 import { Button, Card, Checkbox, DateTimeField, ErrorState, Loading, Screen, TextField, Text } from "@/components/ui";
@@ -15,7 +15,9 @@ import {
   weekSummary,
   type WeekRow,
 } from "@/utils/availability";
+import { todayYmd, type CalendarContext } from "@/utils/calendar";
 import { formatRange, formatYmd, fromYmdHm, toHm, toYmd, tomorrowYmd } from "@/utils/time";
+import { MonthCalendar } from "./MonthCalendar";
 
 /**
  * My availability (technicians and trainees): the usual week, time off, and the company holidays. Staff can only give
@@ -23,6 +25,22 @@ import { formatRange, formatYmd, fromYmdHm, toHm, toYmd, tomorrowYmd } from "@/u
  */
 export function AvailabilityView() {
   const availability = useAvailability();
+  const holidays = useHolidays();
+  // The day picked on the calendar for a new time off; the form below starts from it.
+  const [timeOffDay, setTimeOffDay] = useState<string | null>(null);
+  const data = availability.data;
+  const calendar = useMemo<CalendarContext | null>(
+    () =>
+      data
+        ? {
+            today: todayYmd(),
+            week: data.weeklySet ? rowsFrom(data) : null,
+            timeOff: data.timeOff,
+            holidays: new Map((holidays.data?.items ?? []).map((h) => [h.date, h.name])),
+          }
+        : null,
+    [data, holidays.data],
+  );
 
   if (availability.isPending) return <Loading label="Loading your availability…" />;
   if (availability.data === undefined) {
@@ -35,8 +53,9 @@ export function AvailabilityView() {
 
   return (
     <Screen edges={["left", "right"]}>
+      {calendar ? <MonthCalendar context={calendar} onAddTimeOff={setTimeOffDay} /> : null}
       <WeekCard weeklySet={availability.data.weeklySet} weekly={availability.data.weekly} />
-      <TimeOffCard timeOff={availability.data.timeOff} />
+      <TimeOffCard key={timeOffDay ?? "none"} initialDay={timeOffDay} timeOff={availability.data.timeOff} />
       <HolidaysCard />
     </Screen>
   );
@@ -131,12 +150,12 @@ function WeekCard({ weeklySet, weekly }: { weeklySet: boolean; weekly: Parameter
   );
 }
 
-function TimeOffCard({ timeOff }: { timeOff: { id: string; startAt: string; endAt: string; note: string | null }[] }) {
+function TimeOffCard({ timeOff, initialDay }: { timeOff: { id: string; startAt: string; endAt: string; note: string | null }[]; initialDay: string | null }) {
   const add = useAddTimeOff();
   const remove = useRemoveTimeOff();
-  const [startDate, setStartDate] = useState(tomorrowYmd());
+  const [startDate, setStartDate] = useState(initialDay ?? tomorrowYmd());
   const [startTime, setStartTime] = useState("00:00");
-  const [endDate, setEndDate] = useState(tomorrowYmd());
+  const [endDate, setEndDate] = useState(initialDay ?? tomorrowYmd());
   const [endTime, setEndTime] = useState("24:00");
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
@@ -199,6 +218,11 @@ function TimeOffCard({ timeOff }: { timeOff: { id: string; startAt: string; endA
       <Text variant="label" accessibilityRole="header">
         Add time off
       </Text>
+      {initialDay ? (
+        <Text variant="small" accessibilityLiveRegion="polite">
+          {formatYmd(initialDay)} is filled in for the whole day. Change it if you need, then add it.
+        </Text>
+      ) : null}
       <DateTimeField label="From (day)" mode="date" value={fromYmdHm(startDate)} display={formatYmd(startDate)} minimumDate={minimum} onChange={(d) => setStartDate(toYmd(d))} />
       <DateTimeField label="From (time)" mode="time" value={fromYmdHm(startDate, startTime)} display={startTime} onChange={(d) => setStartTime(toHm(d))} />
       <DateTimeField label="Until (day)" mode="date" value={fromYmdHm(endDate)} display={formatYmd(endDate)} minimumDate={minimum} onChange={(d) => setEndDate(toYmd(d))} />

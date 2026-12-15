@@ -170,6 +170,9 @@ export type ServiceAction =
   | "approve-hold"
   | "decline-hold"
   | "resume"
+  // Staff put a service on hold, or take their hold off (portal only – the apps show no button for them).
+  | "hold"
+  | "release-hold"
   | "complete"
   | "cancel"
   | "request-cancel"

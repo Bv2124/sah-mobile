@@ -110,7 +110,7 @@ describe("payReducer – messages that arrive at the wrong time are ignored", ()
 
 describe("isRetryableError", () => {
   it("is true for no connection and for problems on our side", () => {
-    for (const code of ["NETWORK", "SERVER_ERROR", "INTERNAL_ERROR", "RATE_LIMITED"]) expect(isRetryableError(code), code).toBe(true);
+    for (const code of ["NETWORK", "SERVER_ERROR", "INTERNAL_ERROR", "RATE_LIMITED", "TEMPORARILY_BUSY", "ACTION_IN_PROGRESS"]) expect(isRetryableError(code), code).toBe(true);
   });
   it("is false for refusals, which asking again won't change", () => {
     for (const code of ["SIGNATURE_INVALID", "PAYMENT_NOT_ALLOWED", "PAYMENTS_NOT_CONFIGURED", "NOT_FOUND", "FORBIDDEN", "UNAUTHENTICATED", "VALIDATION_ERROR"]) {

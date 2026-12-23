@@ -2,6 +2,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { AppState } from "react-native";
 import { getApiRoot } from "@/api/baseUrl";
+import { MONEY_KEYS, listRefresh } from "@/api/refresh";
 import { useAuth } from "@/auth/AuthProvider";
 import { tokenStore } from "@/auth/tokenStore";
 import { watchConnection } from "@/offline/network";
@@ -45,23 +46,18 @@ export function SocketProvider({ children }: { children: ReactNode }) {
     if (!root) return;
 
     const connection = new RealtimeConnection({ createSocket: createSocketFactory(root), getToken: getSocketToken });
-    // A service changing can change what was paid or is owed (paid, completed -> payout), so the money lists refresh too.
-    const refreshMoney = () => {
-      void queryClient.invalidateQueries({ queryKey: ["payments"] });
-      void queryClient.invalidateQueries({ queryKey: ["payouts"] });
-    };
+    // The open service refreshes at once. The lists (and the money lists, because paid or completed changes what is owed)
+    // are refreshed once, a moment after the last event, so a burst of events is not a burst of requests.
     const refreshService = (serviceId: string) => {
       void queryClient.invalidateQueries({ queryKey: ["service", serviceId] });
-      void queryClient.invalidateQueries({ queryKey: ["services"] });
-      refreshMoney();
+      listRefresh.later(["services"], ...MONEY_KEYS);
     };
     const stops = [
       connection.subscribe("service:updated", ({ serviceId }) => refreshService(serviceId)),
       // After being away (or on first connecting) fetch what changed meanwhile: pushes sent while disconnected are not replayed.
       connection.onConnected(() => {
         void queryClient.invalidateQueries({ queryKey: ["service"] });
-        void queryClient.invalidateQueries({ queryKey: ["services"] });
-        refreshMoney();
+        listRefresh.later(["services"], ...MONEY_KEYS);
       }),
       tokenStore.onAccessTokenChange((token) => connection.accessTokenChanged(token)),
       watchConnection((online) => connection.setDeviceOnline(online)),
@@ -77,6 +73,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
       for (const stop of stops) stop();
       appState.remove();
       connection.stop();
+      listRefresh.cancel();
     };
   }, [userId, queryClient, store]);
 

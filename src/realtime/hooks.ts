@@ -1,4 +1,5 @@
 // What screens use from the live connection. They never see the socket itself.
+import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { useRealtime } from "./SocketProvider";
 import type { ConnectionStatus, ServerEvent, ServerEvents } from "./types";
@@ -31,15 +32,17 @@ export function useSocketEvent<E extends ServerEvent>(event: E, handler: (payloa
 }
 
 /**
- * Keeps the service's room joined while the screen is open (chat messages and the technician's position arrive through
- * it), including after reconnecting. Pass an empty id to join nothing.
+ * Keeps the service's room joined while the screen is open and on top (chat messages and the technician's position arrive
+ * through it), including after reconnecting. A screen covered by another one leaves the room and joins again when it is
+ * back, so the server isn't sending to screens nobody is looking at. Pass an empty id to join nothing.
  */
 export function useServiceRoom(serviceId: string): void {
   const { connection } = useRealtime();
+  const focused = useIsFocused();
   useEffect(() => {
-    if (!connection || serviceId.length === 0) return;
+    if (!connection || serviceId.length === 0 || !focused) return;
     return connection.joinService(serviceId);
-  }, [connection, serviceId]);
+  }, [connection, serviceId, focused]);
 }
 
 /** Runs `onConnected` each time the live connection is (re)established. */

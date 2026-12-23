@@ -59,11 +59,17 @@ export function fromYmdHm(ymd: string, hm = "00:00"): Date {
   return new Date(y, m - 1, d, h, min);
 }
 
-export const tomorrowYmd = (): string => {
-  const d = new Date();
-  d.setDate(d.getDate() + 1);
-  return toYmd(d);
-};
+/** Today's calendar date (YYYY-MM-DD) in Asia/Kolkata – not the phone's own zone, which may be anywhere. */
+export const todayYmd = (now: Date = new Date()): string => kolkataDate(now);
+
+/** Tomorrow's calendar date in Asia/Kolkata. */
+export const tomorrowYmd = (now: Date = new Date()): string => addDaysToYmd(kolkataDate(now), 1);
+
+/**
+ * The earliest day a date picker should allow: today in Asia/Kolkata, as a Date whose wall-clock numbers are that day
+ * (the pickers read and write wall-clock numbers, see above).
+ */
+export const earliestPickableDay = (now: Date = new Date()): Date => fromYmdHm(todayYmd(now));
 
 /** "Tue 9 Dec 2026" */
 export const formatYmd = (ymd: string): string => format(fromYmdHm(ymd), "EEE d MMM yyyy");

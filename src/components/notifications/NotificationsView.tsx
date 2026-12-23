@@ -1,10 +1,10 @@
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { useMemo, type ComponentProps } from "react";
-import { Alert, FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
+import { FlatList, Pressable, RefreshControl, StyleSheet, View } from "react-native";
 import { errorMessage } from "@/api/errors";
 import { useAuth } from "@/auth/AuthProvider";
-import { Badge, Button, EmptyState, ErrorState, Loading, Screen, Text } from "@/components/ui";
+import { Badge, Button, EmptyState, ErrorState, Loading, Screen, Text, useToast } from "@/components/ui";
 import { colors, radius, spacing } from "@/constants/theme";
 import { useNow } from "@/hooks/useNow";
 import { useMarkAllNotificationsRead, useMarkNotificationRead, useNotificationList, useUnreadCount } from "@/hooks/useNotifications";
@@ -15,6 +15,7 @@ type IconName = ComponentProps<typeof Ionicons>["name"];
 
 const ICONS: Record<NotificationKind, IconName> = {
   reminder: "alarm-outline",
+  noShow: "alert-circle-outline",
   assignment: "person-add-outline",
   progress: "pulse-outline",
   request: "help-buoy-outline",
@@ -61,6 +62,7 @@ function Row({ item, now, onPress }: { item: AppNotification; now: Date; onPress
  */
 export function NotificationsView() {
   const router = useRouter();
+  const toast = useToast();
   const { user } = useAuth();
   const list = useNotificationList();
   const unread = useUnreadCount();
@@ -110,14 +112,14 @@ export function NotificationsView() {
                   label="Mark all as read"
                   variant="ghost"
                   loading={markAll.isPending}
-                  onPress={() => markAll.mutate(undefined, { onError: (error) => Alert.alert("Couldn't mark them as read", errorMessage(error)) })}
+                  onPress={() => markAll.mutate(undefined, { onError: (error) => toast.show("error", `Couldn't mark them as read. ${errorMessage(error)}`) })}
                 />
               </View>
             ) : undefined
           }
           ListEmptyComponent={
             <EmptyState
-              icon="notifications-outline"
+              art="check"
               title="You're all caught up"
               message="When something happens with your services, you'll see it here."
             />

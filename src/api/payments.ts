@@ -1,4 +1,4 @@
-import type { PaymentOrder, PaymentPage, PaymentProof, PaymentStatus, PayoutPage, ServiceDetail } from "@/types/api";
+import type { CancelPreview, PaymentOrder, PaymentPage, PaymentProof, PaymentStatus, PayoutPage, ServiceDetail } from "@/types/api";
 import { request } from "./client";
 
 export const PAYMENT_PAGE_SIZE = 20;
@@ -28,3 +28,7 @@ export const createPaymentOrder = (serviceId: string) =>
  */
 export const verifyPayment = (serviceId: string, proof: PaymentProof) =>
   request<ServiceDetail>(`/payments/${encodeURIComponent(serviceId)}/verify`, { method: "POST", body: proof });
+
+/** What cancelling would cost right now, for the reason chosen (the fee depends on it). Changes nothing. */
+export const getCancelPreview = (serviceId: string, reason: string) =>
+  request<CancelPreview>(`/payments/${encodeURIComponent(serviceId)}/cancel-preview?reason=${encodeURIComponent(reason)}`);

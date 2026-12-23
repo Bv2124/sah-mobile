@@ -1,7 +1,7 @@
 // Session handling in api/client.ts and api/auth.ts: rate-limited refresh and sign-out after the access token expired.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { logoutCurrentSession } from "@/api/auth";
-import { onSessionEnded, request } from "@/api/client";
+import { onSessionEnded, request, timing } from "@/api/client";
 import { tokenStore } from "@/auth/tokenStore";
 
 // vi.mock calls are hoisted above the imports by vitest.
@@ -83,5 +83,62 @@ describe("refresh and sign-out", () => {
     mockFetch({ "/auth/refresh": [unauth] });
     await logoutCurrentSession();
     expect(calls.filter((c) => c.path === "/auth/logout")).toHaveLength(0);
+  });
+});
+
+describe("stale tokens and refresh timeouts", () => {
+  it("retries with the new token, without refreshing again, when another request already replaced the token", async () => {
+    mockFetch({
+      "/auth/me": [
+        () => {
+          tokenStore.setAccessToken("a2"); // someone else refreshed while this request was on its way
+          return unauth();
+        },
+        () => ({ status: 200, json: { user } }),
+      ],
+    });
+    await expect(request("/auth/me")).resolves.toEqual({ user });
+    expect(calls.filter((c) => c.path === "/auth/refresh")).toHaveLength(0);
+    expect(calls.filter((c) => c.path === "/auth/me")).toHaveLength(2);
+  });
+
+  it("a refresh with no answer is tried once more, and the session is kept", async () => {
+    timing.refreshRetryDelayMs = 0;
+    let refreshes = 0;
+    mockFetch({
+      "/auth/me": [unauth, () => ({ status: 200, json: { user } })],
+      "/auth/refresh": [
+        () => {
+          refreshes++;
+          if (refreshes === 1) throw new Error("timed out");
+          return { status: 200, json: { accessToken: "a2", refreshToken: "r2", user } };
+        },
+      ],
+    });
+    const ended = vi.fn();
+    const stop = onSessionEnded(ended);
+    await expect(request("/auth/me")).resolves.toEqual({ user });
+    stop();
+    expect(refreshes).toBe(2);
+    expect(ended).not.toHaveBeenCalled();
+    expect(await tokenStore.getRefreshToken()).toBe("r2");
+  });
+
+  it("a refresh that gets no answer twice fails the request but keeps the session", async () => {
+    timing.refreshRetryDelayMs = 0;
+    mockFetch({
+      "/auth/me": [unauth],
+      "/auth/refresh": [
+        () => {
+          throw new Error("no signal");
+        },
+      ],
+    });
+    const ended = vi.fn();
+    const stop = onSessionEnded(ended);
+    await expect(request("/auth/me")).rejects.toMatchObject({ code: "NETWORK" });
+    stop();
+    expect(ended).not.toHaveBeenCalled();
+    expect(await tokenStore.getRefreshToken()).toBe("r1");
   });
 });

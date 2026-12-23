@@ -5,6 +5,7 @@ import { Card, Text } from "@/components/ui";
 import { MIN_TOUCH, colors, radius, spacing } from "@/constants/theme";
 import type { ServiceDetail } from "@/types/api";
 import { telUrl } from "@/utils/links";
+import { canOfferCall } from "./closedService";
 
 interface Person {
   id: string;
@@ -44,7 +45,8 @@ function CallButton({ name, phone }: { name: string; phone: string }) {
 
 /**
  * Who is on this service, each with a Call button: the client, the technician leading (unless that is you)
- * and the co-technicians. You are never listed to call yourself.
+ * and the co-technicians. You are never listed to call yourself. A completed or cancelled service has no Call buttons, and
+ * a number the API has hidden ("Hidden after the visit") is shown as that text and never dialled.
  */
 export function PeopleCard({ service }: { service: ServiceDetail }) {
   const { user } = useAuth();
@@ -67,7 +69,7 @@ export function PeopleCard({ service }: { service: ServiceDetail }) {
             <Text variant="small">{p.role}</Text>
             <Text variant="small">{p.phone}</Text>
           </View>
-          <CallButton name={p.name} phone={p.phone} />
+          {canOfferCall(service.status, p.phone) ? <CallButton name={p.name} phone={p.phone} /> : null}
         </View>
       ))}
     </Card>

@@ -4,7 +4,7 @@ import { RefreshControl, View } from "react-native";
 import { errorMessage, isApiError } from "@/api/errors";
 import { ChatButton } from "@/components/chat/ChatButton";
 import { CancelServiceModal } from "@/components/service/CancelServiceModal";
-import { canPayNow, payButtonLabel, paymentHint, paymentStatusText } from "@/components/pay/paymentText";
+import { canPayNow, feeButtonLabel, isFeeDue, payButtonLabel, paymentHint, paymentStatusText } from "@/components/pay/paymentText";
 import { PendingRequests } from "@/components/service/PendingRequests";
 import { StatusTimeline } from "@/components/service/StatusTimeline";
 import { ratingText } from "@/components/service/viewHelpers";
@@ -48,7 +48,7 @@ export default function ClientServiceDetail() {
     return (
       <Screen edges={["left", "right"]} contentStyle={{ justifyContent: "center" }}>
         {notFound ? (
-          <EmptyState icon="search-outline" title="We couldn't find that service" message="It may have been removed, or it's no longer shared with you." />
+          <EmptyState art="house" title="We couldn't find that service" message="It may have been removed, or it's no longer shared with you." />
         ) : (
           <ErrorState message={errorMessage(service.error)} onRetry={() => void service.refetch()} />
         )}
@@ -60,6 +60,10 @@ export default function ClientServiceDetail() {
   const canReview = s.allowedActions.includes("review");
   const canPay = canPayNow(s);
   const payHint = paymentHint(s);
+  // The client always gets the amount; the API sends null only to technicians and trainees.
+  const amountPaise = s.payment?.amountPaise ?? s.amountPaise;
+  const feePaise = s.payment?.cancellationFeePaise ?? 0;
+  const feeDue = isFeeDue({ status: s.payment?.status ?? "PENDING", cancellationFeePaise: feePaise, service: s });
   const hint = locationHint(s, now);
 
   // The spinner belongs to the person's own pull-down, not to the automatic refresh every 20 seconds.
@@ -139,11 +143,11 @@ export default function ClientServiceDetail() {
 
       <Card>
         <Text variant="title" accessibilityRole="header">Payment</Text>
-        <Field label="Status">{paymentStatusText({ status: s.payment?.status ?? "PENDING", canPay, service: s })}</Field>
-        <Field label="Amount">{formatRupees(s.payment?.amountPaise ?? s.amountPaise)}</Field>
+        <Field label="Status">{paymentStatusText({ status: s.payment?.status ?? "PENDING", canPay, cancellationFeePaise: feePaise, service: s })}</Field>
+        {amountPaise !== null ? <Field label={feeDue ? "Cancellation fee" : "Amount"}>{formatRupees(amountPaise)}</Field> : null}
         <Field label="When to pay">{labelOf(meta?.paymentModes, s.paymentMode)}</Field>
         {payHint ? <Text variant="small">{payHint}</Text> : null}
-        {canPay ? <Button label={payButtonLabel(s.payment?.amountPaise ?? s.amountPaise)} onPress={() => router.push(`/client/service/${s.id}/pay`)} /> : null}
+        {canPay && amountPaise !== null ? <Button label={feeDue ? feeButtonLabel(feePaise) : payButtonLabel(amountPaise)} onPress={() => router.push(`/client/service/${s.id}/pay`)} /> : null}
       </Card>
 
       <Card>
@@ -169,7 +173,7 @@ export default function ClientServiceDetail() {
 
       {canCancel ? <Button label="Cancel service" variant="danger" onPress={() => setCancelOpen(true)} /> : null}
 
-      <CancelServiceModal serviceId={s.id} serviceCode={s.code} visible={cancelOpen} onClose={() => setCancelOpen(false)} />
+      <CancelServiceModal serviceId={s.id} serviceCode={s.code} alreadyPaid={s.payment?.status === "PAID"} visible={cancelOpen} onClose={() => setCancelOpen(false)} />
     </Screen>
   );
 }

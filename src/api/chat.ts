@@ -13,3 +13,11 @@ export const getMessages = (serviceId: string, cursor?: string) =>
   request<ChatPage>(
     `/services/${encodeURIComponent(serviceId)}/messages?limit=${CHAT_PAGE_SIZE}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""}`,
   );
+
+/**
+ * Catching up after being offline: the messages NEWER than `afterId`, oldest first, one page at a time. `nextCursor` is the
+ * id to pass as the next `after` while there are more, and null once the newest message has been reached. An `after` that
+ * isn't a message of this service is a 400 with `fields.after`.
+ */
+export const getMessagesAfter = (serviceId: string, afterId: string) =>
+  request<ChatPage>(`/services/${encodeURIComponent(serviceId)}/messages?limit=${CHAT_PAGE_SIZE}&after=${encodeURIComponent(afterId)}`);

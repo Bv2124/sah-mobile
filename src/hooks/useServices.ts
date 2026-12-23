@@ -1,13 +1,16 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import { ApiError } from "@/api/errors";
 import {
   cancelService,
   createService,
+  getService,
+  listLatestServices,
   quoteService,
   requestCoTech,
   type ServiceScope,
 } from "@/api/services";
+import { checkWhetherBooked, type BookingCheck } from "@/components/service/bookingCheck";
 import { useAuth } from "@/auth/AuthProvider";
 import { listCacheId } from "@/offline/cache";
 import { projectListItem, projectService } from "@/offline/localRules";
@@ -15,6 +18,8 @@ import type { ActionResult } from "@/offline/outbox";
 import { enqueue, fetchService, fetchServicesPage, isOfflineRole, type ListKind } from "@/offline/runtime";
 import type { ActionInput } from "@/offline/types";
 import { useIsLive } from "@/realtime/hooks";
+import { MAX_LIST_PAGES, useRestartIfTrimmed } from "./boundedPages";
+import { useFocusPolling } from "./useFocusPolling";
 import type {
   CancelServiceInput,
   CreateServiceInput,
@@ -44,12 +49,16 @@ function useOfflineUserId(): string | null {
 function useServiceList(kind: ListKind, scope: ServiceScope, to?: string) {
   const userId = useOfflineUserId();
   const byService = useSyncByService();
+  const queryKey = kind === "today" ? ["services", "today", to] : ["services", scope];
   const query = useInfiniteQuery({
-    queryKey: kind === "today" ? ["services", "today", to] : ["services", scope],
+    queryKey,
     queryFn: ({ pageParam }) => fetchServicesPage(userId, kind, { scope, ...(to ? { to } : {}), cursor: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    // A deep list keeps only the newest pages in memory, so a refresh doesn't refetch dozens of pages.
+    maxPages: MAX_LIST_PAGES,
   });
+  const refetch = useRestartIfTrimmed(queryKey, query.refetch);
   // A service the person has started, resumed or completed without a signal shows its new status, with "Waiting to sync".
   const items = useMemo(
     () => (query.data?.pages.flatMap((page) => page.items) ?? []).map((item) => projectListItem(item, byService.get(item.id)?.waiting ?? [])),
@@ -57,7 +66,7 @@ function useServiceList(kind: ListKind, scope: ServiceScope, to?: string) {
   );
   /** When the list on screen was saved, if it is the saved copy and not fresh from the API. */
   const savedAt = useCachedAt(listCacheId(kind));
-  return { ...query, items, savedAt };
+  return { ...query, refetch: refetch as typeof query.refetch, items, savedAt };
 }
 
 /** My services, one page at a time. `items` joins every page loaded so far. */
@@ -85,6 +94,9 @@ export function useService(id: string) {
   const userName = user?.name;
   const userKey = user?.id;
   const live = useIsLive();
+  // refetch is only known once the query exists; the ref lets the focus hook call it.
+  const refetchRef = useRef<() => unknown>(() => undefined);
+  const focused = useFocusPolling(() => refetchRef.current());
 
   const select = useCallback(
     (service: ServiceDetail): ServiceDetail =>
@@ -94,7 +106,7 @@ export function useService(id: string) {
     [waiting, userKey, userName],
   );
 
-  return useQuery({
+  const query = useQuery({
     queryKey: ["service", id],
     queryFn: () => fetchService(userId, id),
     enabled: id.length > 0,
@@ -102,9 +114,14 @@ export function useService(id: string) {
     refetchInterval: (query) => {
       const status = query.state.data?.status;
       if (status === "COMPLETED" || status === "CANCELLED") return false;
+      if (!focused) return false; // covered by another screen (e.g. its chat): no polling until it is back on top
       return live ? OPEN_SERVICE_POLL_LIVE_MS : OPEN_SERVICE_POLL_MS;
     },
   });
+  useEffect(() => {
+    refetchRef.current = query.refetch;
+  }, [query.refetch]);
+  return query;
 }
 
 /** Offline facts about one service: when the copy on screen was saved (if it is a saved copy) and what is waiting. */
@@ -117,6 +134,25 @@ export function useServiceOffline(id: string) {
 /** Checks the times and price. Saves nothing. */
 export function useQuote() {
   return useMutation({ mutationFn: (input: QuoteInput) => quoteService(input) });
+}
+
+/**
+ * "Did my booking go through?": after a booking that got no answer, looks at the client's newest services for the same
+ * time and address made during this attempt. If it is there, it is put in the cache so its screen opens at once.
+ */
+export function useCheckBooking() {
+  const queryClient = useQueryClient();
+  return useCallback(
+    async (input: Pick<CreateServiceInput, "serviceDate" | "startTime" | "endTime" | "address">, attemptStartedAt: number): Promise<BookingCheck> => {
+      const result = await checkWhetherBooked({ listLatest: listLatestServices, getService, now: Date.now }, input, attemptStartedAt);
+      if (result.kind === "found") {
+        queryClient.setQueryData(["service", result.service.id], result.service);
+        void queryClient.invalidateQueries({ queryKey: ["services"] });
+      }
+      return result;
+    },
+    [queryClient],
+  );
 }
 
 export function useCreateService() {
@@ -134,13 +170,18 @@ export function useCreateService() {
  * Actions that need a connection. They return the updated service, which we keep as the service's data right away
  * and refresh the lists, so the screen and the lists agree.
  */
-function useOnlineAction<TInput>(id: string, run: (serviceId: string, input: TInput) => Promise<ServiceDetail>) {
+function useOnlineAction<TInput>(
+  id: string,
+  run: (serviceId: string, input: TInput) => Promise<ServiceDetail>,
+  alsoRefresh: readonly (readonly string[])[] = [],
+) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: TInput) => run(id, input),
     onSuccess: (updated: ServiceDetail) => {
       queryClient.setQueryData(["service", id], updated);
       void queryClient.invalidateQueries({ queryKey: ["services"] });
+      for (const queryKey of alsoRefresh) void queryClient.invalidateQueries({ queryKey });
     },
   });
 }
@@ -160,7 +201,8 @@ function useServiceDayAction<TInput>(serviceId: string, toAction: (input: TInput
 }
 
 export const useCancelService = (id: string) =>
-  useOnlineAction<CancelServiceInput>(id, (serviceId, input) => cancelService(serviceId, input));
+  // A cancellation can create a fee to pay or a refund, so the payment lists are fetched again too.
+  useOnlineAction<CancelServiceInput>(id, (serviceId, input) => cancelService(serviceId, input), [["payments"]]);
 
 export const useStartService = (id: string) => useServiceDayAction<void>(id, () => ({ type: "start" }));
 

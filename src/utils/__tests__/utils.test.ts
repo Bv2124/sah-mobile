@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { labelOf } from "../meta";
 import { formatRupees } from "../money";
-import { dayHeading, endOfDayInKolkata, formatDateTime, formatRange, formatYmd, fromYmdHm, toHm, toYmd } from "../time";
+import { dayHeading, earliestPickableDay, endOfDayInKolkata, formatDateTime, formatRange, formatYmd, fromYmdHm, toHm, toYmd, todayYmd, tomorrowYmd } from "../time";
 
 describe("formatRupees", () => {
   it("shows rupees with two decimals and thousands separators", () => {
@@ -80,5 +80,31 @@ describe("labelOf", () => {
     expect(labelOf(options, "UNKNOWN")).toBe("Unknown");
     expect(labelOf(undefined, "ELDER_CARE")).toBe("Elder care");
     expect(labelOf(options, null)).toBe("");
+  });
+});
+
+describe("today and tomorrow are Asia/Kolkata dates, not the phone's", () => {
+  // 20:00 UTC on 9 Dec is 15:00 on 9 Dec in New York (the test phone's zone) but 01:30 on 10 Dec in Kolkata.
+  const now = new Date("2026-12-09T20:00:00.000Z");
+
+  it("takes today and tomorrow from Kolkata's calendar", () => {
+    expect(todayYmd(now)).toBe("2026-12-10");
+    expect(tomorrowYmd(now)).toBe("2026-12-11");
+  });
+
+  it("agrees with the phone's date when they are the same day", () => {
+    const noon = new Date("2026-12-09T06:30:00.000Z"); // 12:00 in Kolkata, 01:30 in New York
+    expect(todayYmd(noon)).toBe("2026-12-09");
+    expect(tomorrowYmd(noon)).toBe("2026-12-10");
+  });
+
+  it("rolls over month and year ends", () => {
+    expect(tomorrowYmd(new Date("2026-12-31T10:00:00.000Z"))).toBe("2027-01-01");
+  });
+
+  it("the earliest day a picker allows is Kolkata's today", () => {
+    const day = earliestPickableDay(now);
+    expect(toYmd(day)).toBe("2026-12-10");
+    expect(toHm(day)).toBe("00:00");
   });
 });

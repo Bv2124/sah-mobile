@@ -1,12 +1,14 @@
 import { useRouter } from "expo-router";
+import { useCallback } from "react";
 import { RefreshControl, SectionList, View } from "react-native";
 import { errorMessage } from "@/api/errors";
 import { OfflineNotice } from "@/components/OfflineNotice";
 import { ServiceCard } from "@/components/service/ServiceCard";
 import { groupByDay } from "@/components/service/viewHelpers";
-import { EmptyState, ErrorState, Loading, Screen, Text } from "@/components/ui";
+import { EmptyState, ErrorState, Loading, Screen, SkeletonList, Text } from "@/components/ui";
 import { colors, spacing } from "@/constants/theme";
 import { useMeta } from "@/hooks/useMeta";
+import { useSyncLabels } from "@/hooks/useOffline";
 import { useTodayServices } from "@/hooks/useServices";
 
 const Separator = () => <View style={{ height: spacing.md }} />;
@@ -15,13 +17,15 @@ const Separator = () => <View style={{ height: spacing.md }} />;
 export function TodayView({ basePath }: { basePath: "/technician" | "/trainee" }) {
   const router = useRouter();
   const services = useTodayServices();
-  useMeta(); // start loading labels early; the cards need them
+  const { data: meta } = useMeta(); // loaded once here; every card gets its labels from it
+  const syncLabel = useSyncLabels();
+  const open = useCallback((id: string) => router.push(`${basePath}/service/${id}`), [router, basePath]);
   const sections = groupByDay(services.items);
 
   return (
     <Screen scroll={false} edges={["left", "right"]}>
       {services.isPending ? (
-        <Loading label="Loading your services…" />
+        <SkeletonList label="Loading your services…" />
       ) : services.isError && services.data === undefined ? (
         <ErrorState message={errorMessage(services.error)} onRetry={() => void services.refetch()} />
       ) : (
@@ -31,9 +35,7 @@ export function TodayView({ basePath }: { basePath: "/technician" | "/trainee" }
         <SectionList
           sections={sections}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <ServiceCard variant="work" service={item} onPress={() => router.push(`${basePath}/service/${item.id}`)} />
-          )}
+          renderItem={({ item }) => <ServiceCard variant="work" service={item} meta={meta} syncLabel={syncLabel(item.id)} onOpen={open} />}
           renderSectionHeader={({ section }) => (
             <Text variant="title" accessibilityRole="header" style={{ paddingTop: spacing.md, paddingBottom: spacing.sm }}>
               {section.title}
@@ -56,7 +58,7 @@ export function TodayView({ basePath }: { basePath: "/technician" | "/trainee" }
           }}
           ListEmptyComponent={
             <EmptyState
-              icon="calendar-outline"
+              art="armchair"
               title="Nothing scheduled for the next 7 days"
               message="When a coordinator assigns you a service, it appears here."
             />

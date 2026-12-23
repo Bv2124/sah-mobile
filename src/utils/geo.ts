@@ -17,6 +17,20 @@ export const SHARE_DISTANCE_M = 50;
 /** Never two positions closer together than this – the server allows 30 a minute, and this keeps well under it. */
 export const MIN_GAP_MS = 5_000;
 
+/** If the phone's location watcher has said nothing for this long, positions are read directly instead (fallback poll). */
+export const WATCHER_SILENT_MS = 60_000;
+/** How often the watcher's silence is checked. */
+export const SILENCE_CHECK_MS = 15_000;
+
+/**
+ * Should the position be read directly now, because the location watcher has gone quiet? The watcher is the normal and only
+ * source of positions; this is the safety net. Reads are spaced SHARE_EVERY_MS apart while the watcher stays quiet.
+ */
+export function shouldFallbackPoll(now: number, lastWatcherAt: number, lastPollAt: number | null): boolean {
+  if (now - lastWatcherAt <= WATCHER_SILENT_MS) return false;
+  return lastPollAt === null || now - lastPollAt >= SHARE_EVERY_MS;
+}
+
 const EARTH_RADIUS_M = 6_371_000;
 const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
 

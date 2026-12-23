@@ -8,6 +8,13 @@ export const register = (input: RegisterInput) =>
 export const login = (email: string, password: string) =>
   request<AuthResult>("/auth/login", { method: "POST", body: { email, password }, auth: false });
 
+/**
+ * "Forgot password": asks for an emailed reset link. The answer is always `ok`, whether or not the email has an account –
+ * the screen must never say which. The link opens a page of the web portal, where the new password is chosen.
+ */
+export const forgotPassword = (email: string) =>
+  request<{ ok: true }>("/auth/forgot-password", { method: "POST", body: { email }, auth: false });
+
 export const me = () => request<{ user: User }>("/auth/me");
 
 export const logout = (refreshToken: string) =>

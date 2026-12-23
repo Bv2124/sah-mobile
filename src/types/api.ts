@@ -97,7 +97,8 @@ export interface ServiceListItem {
   isSample: boolean;
   priority: Priority;
   address: string;
-  amountPaise: number;
+  /** Null for technicians and trainees: only the client and staff see what the client pays. */
+  amountPaise: number | null;
   /** Null for technicians and trainees: only the client and staff see the client's payment. */
   paymentStatus: PaymentStatus | null;
   /** True while a pay-before service can't start because it isn't paid. (Optional: older saved copies lack it.) */
@@ -130,7 +131,8 @@ export interface ServiceDetail {
   overnight: boolean;
   extensionApproved: boolean;
   isSample: boolean;
-  amountPaise: number;
+  /** Null for technicians and trainees: only the client and staff see what the client pays. */
+  amountPaise: number | null;
   createdAt: string;
   startedAt: string | null;
   completedAt: string | null;
@@ -145,10 +147,19 @@ export interface ServiceDetail {
   /** The pre-work and post-work checks that have been saved (none, one or both). */
   checklists: ChecklistEntry[];
   /** Only for the client and staff – null for technicians and trainees (docs/SPEC.md §11). */
-  payment: { status: PaymentStatus; amountPaise: number; method: "RAZORPAY" | "CASH" | null; paidAt: string | null } | null;
+  payment: {
+    status: PaymentStatus;
+    amountPaise: number;
+    method: "RAZORPAY" | "CASH" | null;
+    paidAt: string | null;
+    /** After a cancellation: the fee (0 = none) and what goes back to the client. Optional: older saved copies lack them. */
+    cancellationFeePaise?: number;
+    refundAmountPaise?: number | null;
+  } | null;
   /** True while a pay-before service can't start because it isn't paid. (Optional: older saved copies lack it.) */
   paymentRequiredToStart?: boolean;
   review: { rating: number; comment: string | null; createdAt: string } | null;
+  /** Staff and the person leading the service see all; the client only pause requests; a co-technician none (docs/SPEC.md §6). */
   pendingRequests: PendingRequest[];
   /** Whether the technician's live position may be shown yet (M6). `availableFrom` is 2 hours before the start. */
   locationWindow: { open: boolean; availableFrom: string };
@@ -245,6 +256,8 @@ export interface DecideRequestResult {
  */
 export interface ActionBase {
   clientActionId?: string;
+  /** The phone's clock when the person tapped (ISO time). Only start and complete take it (docs/API.md). */
+  occurredAt?: string;
 }
 
 export interface SaveChecklistInput extends ActionBase {
@@ -293,11 +306,15 @@ export interface QuoteResult {
   endAt: string;
   durationMinutes: number;
   overnight: boolean;
+  /** Minutes of the visit outside 06:00–22:00 (0 when the overnight switch is off). Only those cost the overnight price. */
+  overnightMinutes?: number;
   amountPaise: number | null;
   errors: QuoteError[];
 }
 
 export interface CreateServiceInput extends QuoteInput {
+  /** One id per booking attempt, the same on every retry: a repeat gets the saved service back instead of booking twice. */
+  clientActionId?: string;
   regionId: string;
   address: string;
   lat: number;
@@ -305,6 +322,19 @@ export interface CreateServiceInput extends QuoteInput {
   priority: Priority;
   careNotes: string;
   paymentMode: PaymentMode;
+}
+
+/** GET /payments/:serviceId/cancel-preview: what cancelling now would cost. The app never works the fee out itself. */
+export interface CancelPreview {
+  /** What cancelling now costs (0 = free). */
+  feePaise: number;
+  /** What goes back of what was already paid (0 if nothing was paid). */
+  refundPaise: number;
+  amountPaise: number;
+  /** Cancelling is free until this time (ISO), or null once it has passed. */
+  freeUntil: string | null;
+  /** A plain sentence from the API, shown as it is. */
+  message: string;
 }
 
 export interface CancelServiceInput {
@@ -426,8 +456,12 @@ export interface PaymentItem {
   method: PaymentMethod | null;
   paidAt: string | null;
   refundedAt: string | null;
-  /** True when this person could pay it right now. */
+  /** True when this person could pay it right now (also for a cancelled service's cancellation fee). */
   canPay: boolean;
+  /** The cancellation fee in paise (0 = none). While PENDING on a cancelled service, `amountPaise` is this fee. */
+  cancellationFeePaise: number;
+  /** What goes back to the client after a cancellation (REFUND_PENDING, REFUNDED); null otherwise. */
+  refundAmountPaise: number | null;
   service: {
     id: string;
     code: string;
@@ -453,6 +487,8 @@ export interface PayoutItem {
   status: PayoutStatus;
   paidAt: string | null;
   createdAt: string;
+  /** "Waiting for the client's payment" while the client's payment isn't in yet; null otherwise. */
+  statusNote?: string | null;
   technician: { id: string; name: string };
   service: { id: string; code: string; type: ServiceType; status: ServiceStatus; startAt: string; endAt: string };
 }

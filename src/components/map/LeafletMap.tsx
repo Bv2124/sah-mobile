@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentType, type RefAttributes } from "react";
-import { AccessibilityInfo, ActivityIndicator, Linking, StyleSheet, View } from "react-native";
+import { AccessibilityInfo, Linking, StyleSheet, View } from "react-native";
 import { WebView as NativeWebView, type WebViewMessageEvent, type WebViewProps } from "react-native-webview";
-import { Button, Text } from "@/components/ui";
+import { Button, SahLoaderImage, Text } from "@/components/ui";
 import { colors, radius, spacing } from "@/constants/theme";
 import { MAP_SETTINGS } from "@/constants/map";
 import { buildLeafletHtml } from "./leafletHtml";
@@ -122,7 +122,7 @@ export function LeafletMap({ home, technician, height = 320, summary }: Props) {
         )}
         {!ready && !failed ? (
           <View pointerEvents="none" style={[StyleSheet.absoluteFill, styles.failed]}>
-            <ActivityIndicator color={colors.teal} />
+            <SahLoaderImage size={64} />
             <Text variant="small">Loading the map…</Text>
           </View>
         ) : null}

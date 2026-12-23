@@ -47,11 +47,21 @@ export interface OutboxItem {
   status: OutboxStatus;
   attempts: number;
   lastError: string | null;
+  /** When the person did it on this phone (the device clock). Also what the service shows as the time until it syncs. */
   createdAt: string;
+  /** When the person last pressed Retry on it, if ever (the "too old" rule counts from then). */
+  retriedAt?: string | null;
+  /** The API refused the time of the tap (`occurredAt`): the message says why, and "Retry without time" is offered. */
+  timeRejected?: boolean;
+  /** Send this one without `occurredAt` (the person chose "Retry without time"). */
+  skipTime?: boolean;
 }
 
 /** The part of an item that is needed to send it. */
-export type SendableAction = Pick<OutboxItem, "clientActionId" | "serviceId" | "type" | "payload">;
+export type SendableAction = Pick<OutboxItem, "clientActionId" | "serviceId" | "type" | "payload"> & {
+  /** The device time of the tap. Sent to the API on start and complete only (see actionBody.ts). */
+  occurredAt?: string;
+};
 
 /** Splits an action into what is stored: its type and its body. */
 export function toStored(action: ActionInput): { type: OutboxType; payload: OutboxPayload } {

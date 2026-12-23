@@ -8,12 +8,12 @@ import { ACTION_WORDS, type OutboxItem } from "@/offline/types";
 
 /** One action the API refused: what it was, why, and the two things that can be done about it. */
 function FailedRow({ item }: { item: OutboxItem }) {
-  const [working, setWorking] = useState<"retry" | "discard" | null>(null);
+  const [working, setWorking] = useState<"retry" | "retry-no-time" | "discard" | null>(null);
 
-  const retry = async () => {
-    setWorking("retry");
+  const retry = async (withoutTime = false) => {
+    setWorking(withoutTime ? "retry-no-time" : "retry");
     try {
-      await retryItem(item);
+      await retryItem(item, { withoutTime });
     } finally {
       setWorking(null);
     }
@@ -39,8 +39,23 @@ function FailedRow({ item }: { item: OutboxItem }) {
       <Text variant="error" accessibilityLiveRegion="polite">
         {`Couldn't sync: ${item.lastError ?? "S@H couldn't accept this change."}`}
       </Text>
+      {item.timeRejected ? (
+        <Text variant="small">
+          You can send it without the time you tapped. S@H will then record the time it arrives instead.
+        </Text>
+      ) : null}
       <View style={styles.buttons}>
-        <Button label="Retry" onPress={() => void retry()} loading={working === "retry"} disabled={working !== null} style={styles.button} />
+        {item.timeRejected ? (
+          <Button
+            label="Retry without time"
+            onPress={() => void retry(true)}
+            loading={working === "retry-no-time"}
+            disabled={working !== null}
+            style={styles.button}
+          />
+        ) : (
+          <Button label="Retry" onPress={() => void retry()} loading={working === "retry"} disabled={working !== null} style={styles.button} />
+        )}
         <Button
           label="Discard"
           variant="secondary"

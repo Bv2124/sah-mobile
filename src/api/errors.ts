@@ -27,3 +27,9 @@ export function errorMessage(e: unknown): string {
   if (isApiError(e)) return e.message;
   return "Something went wrong. Please try again.";
 }
+
+/**
+ * True for "nothing is wrong with the request – the server was busy": 503 TEMPORARILY_BUSY, or 409 ACTION_IN_PROGRESS (an earlier
+ * try of the same action is still running). The message is shown as the API wrote it, with a Try again button.
+ */
+export const isTryAgainError = (e: unknown): boolean => isApiError(e) && (e.code === "TEMPORARILY_BUSY" || e.code === "ACTION_IN_PROGRESS");

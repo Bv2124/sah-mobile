@@ -43,6 +43,7 @@ describe("the bell", () => {
 describe("notificationKind", () => {
   it.each([
     ["service.reminder", "reminder"],
+    ["service.no_show", "noShow"],
     ["service.assigned", "assignment"],
     ["service.technician_assigned", "assignment"],
     ["service.technician_changed", "assignment"],

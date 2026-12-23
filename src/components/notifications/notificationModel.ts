@@ -22,7 +22,7 @@ export function bellLabel(count: number): string {
 
 // ─── A notification ──────────────────────────────────────────────────
 
-export type NotificationKind = "reminder" | "assignment" | "progress" | "request" | "payment" | "review" | "training" | "account" | "other";
+export type NotificationKind = "reminder" | "noShow" | "assignment" | "progress" | "request" | "payment" | "review" | "training" | "account" | "other";
 
 const ASSIGNMENT_TYPES = new Set([
   "service.assigned",
@@ -35,6 +35,8 @@ const ASSIGNMENT_TYPES = new Set([
 /** Groups the server's dotted types into the few icons the app has. An unknown type is "other", never an error. */
 export function notificationKind(type: string): NotificationKind {
   if (type === "service.reminder") return "reminder";
+  // "The technician hasn't started" – 30 minutes after the start time with no start (docs/SPEC.md §10).
+  if (type === "service.no_show") return "noShow";
   if (ASSIGNMENT_TYPES.has(type)) return "assignment";
   const area = type.split(".")[0];
   switch (area) {

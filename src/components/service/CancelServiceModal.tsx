@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Modal, Pressable, ScrollView, StyleSheet, View } from "react-native";
-import { errorMessage, isApiError } from "@/api/errors";
+import { errorMessage, isApiError, isTryAgainError } from "@/api/errors";
 import { Button, OptionPicker, Text, TextField } from "@/components/ui";
 import { colors, radius, spacing } from "@/constants/theme";
 import { useMeta } from "@/hooks/useMeta";
+import { useCancelPreview } from "@/hooks/usePayments";
 import { useCancelService } from "@/hooks/useServices";
 import { labelOf } from "@/utils/meta";
+import { cancelPreviewView } from "./cancelPreviewText";
 import { plainReasonLabel } from "./pendingText";
 
 interface Props {
@@ -13,10 +15,15 @@ interface Props {
   serviceCode: string;
   visible: boolean;
   onClose: () => void;
+  /** True when the client has already paid: a fee is then kept out of the refund instead of being charged on top. */
+  alreadyPaid?: boolean;
 }
 
-/** Cancelling: choose a reason (note required for Other), then confirm. */
-export function CancelServiceModal({ serviceId, serviceCode, visible, onClose }: Props) {
+/**
+ * Cancelling: choose a reason (note required for Other), then see what it costs and confirm. The cost comes from the API's
+ * cancel-preview for the chosen reason (fetched again when the reason changes); the app never works the fee out itself.
+ */
+export function CancelServiceModal({ serviceId, serviceCode, visible, onClose, alreadyPaid = false }: Props) {
   const { data: meta, isError: metaFailed, error: metaError, refetch: refetchMeta } = useMeta();
   const cancel = useCancelService(serviceId);
   const [step, setStep] = useState<"reason" | "confirm">("reason");
@@ -24,6 +31,8 @@ export function CancelServiceModal({ serviceId, serviceCode, visible, onClose }:
   const [note, setNote] = useState("");
   const [fieldErrors, setFieldErrors] = useState<{ reason?: string; note?: string }>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const preview = useCancelPreview(serviceId, reason, visible);
 
   const reasons = meta?.cancelReasons ?? [];
   const noteRequired = reasons.find((r) => r.value === reason)?.noteRequired ?? false;
@@ -34,6 +43,7 @@ export function CancelServiceModal({ serviceId, serviceCode, visible, onClose }:
     setNote("");
     setFieldErrors({});
     setFormError(null);
+    setBusy(false);
     onClose();
   };
 
@@ -47,6 +57,7 @@ export function CancelServiceModal({ serviceId, serviceCode, visible, onClose }:
 
   const confirm = async () => {
     setFormError(null);
+    setBusy(false);
     try {
       await cancel.mutateAsync({ cancelReason: reason, ...(note.trim() ? { cancelNote: note.trim() } : {}) });
       close();
@@ -56,8 +67,13 @@ export function CancelServiceModal({ serviceId, serviceCode, visible, onClose }:
         setStep("reason");
       }
       setFormError(errorMessage(error));
+      setBusy(isTryAgainError(error));
     }
   };
+
+  // Until the preview has answered (or failed) the button can't say what it costs, so it waits; a failed preview never blocks cancelling.
+  const previewPending = preview.isPending && preview.fetchStatus !== "idle";
+  const view = cancelPreviewView(preview.data ?? null, alreadyPaid);
 
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
@@ -109,8 +125,29 @@ export function CancelServiceModal({ serviceId, serviceCode, visible, onClose }:
                 <Text variant="body">
                   {serviceCode} will be cancelled. Reason: {plainReasonLabel(labelOf(meta?.cancelReasons, reason))}.
                 </Text>
+                {previewPending ? (
+                  <Text variant="small" accessibilityLiveRegion="polite">
+                    Checking if a fee applies…
+                  </Text>
+                ) : (
+                  <View style={styles.feeBox} accessibilityLiveRegion="polite">
+                    <Text variant="body">{view.message}</Text>
+                    {view.lines.map((line) => (
+                      <Text key={line} variant="label">
+                        {line}
+                      </Text>
+                    ))}
+                  </View>
+                )}
                 {formError ? <Text variant="error">{formError}</Text> : null}
-                <Button label="Yes, cancel service" variant="danger" onPress={() => void confirm()} loading={cancel.isPending} />
+                {busy && formError ? <Button label="Try again" variant="secondary" onPress={() => void confirm()} disabled={cancel.isPending} /> : null}
+                <Button
+                  label={view.confirmLabel}
+                  variant="danger"
+                  onPress={() => void confirm()}
+                  loading={cancel.isPending}
+                  disabled={previewPending}
+                />
                 <Button label="Go back" variant="secondary" onPress={() => setStep("reason")} disabled={cancel.isPending} />
               </>
             )}
@@ -130,4 +167,5 @@ const styles = StyleSheet.create({
     maxHeight: "90%",
   },
   content: { padding: spacing.lg, gap: spacing.md },
+  feeBox: { gap: spacing.xs, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.lightSage, backgroundColor: colors.white },
 });

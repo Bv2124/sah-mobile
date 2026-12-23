@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as authApi from "@/api/auth";
 import { onSessionEnded } from "@/api/client";
 import { isApiError, type ApiError } from "@/api/errors";
@@ -17,6 +17,9 @@ interface AuthContextValue {
   /** Set while starting up when the saved session couldn't be checked (for example no internet). */
   restoreError: ApiError | null;
   retryRestore: () => void;
+  /** Set when the session was ended for the person (not by them) and unsent changes were removed from this phone. */
+  signedOutNotice: string | null;
+  dismissSignedOutNotice: () => void;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (input: RegisterInput) => Promise<void>;
   signOut: () => Promise<void>;
@@ -24,6 +27,9 @@ interface AuthContextValue {
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
+
+/** Shown on the sign-in screen after a forced sign-out that threw away changes that hadn't reached S@H. */
+export const FORCED_SIGN_OUT_NOTICE = "You were signed out. Anything not yet sent was removed from this phone.";
 
 /** How often to look again for S@H while the app was opened without it. */
 const RECHECK_MS = 30_000;
@@ -40,14 +46,39 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // True when a technician or trainee opened the app with no way to reach S@H: they work from the saved person and
   // services until the connection returns and the session can be checked.
   const [unchecked, setUnchecked] = useState(false);
+  const [signedOutNotice, setSignedOutNotice] = useState<string | null>(null);
+  // The latest signed-in person, for callbacks that must not re-subscribe every time it changes.
+  const userRef = useRef<User | null>(null);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
-  // Ends the session on this phone. Anything still waiting to sync is kept for the next sign-in of the same person.
+  // Ends the session on this phone (the screens go back to sign-in). Clearing saved data is done by the callers: signOut and forceSignOut.
   const endSession = useCallback(() => {
     setUser(null);
     setUnchecked(false);
     setStatus("signedOut");
     queryClient.clear();
   }, [queryClient]);
+
+  // The session ended without the person asking (it expired or was revoked): the same clean-up as signing out on purpose,
+  // so nobody's saved services or unsent changes stay on the phone for the next person. What was thrown away is counted
+  // first, so the sign-in screen can say so.
+  const forceSignOut = useCallback(
+    async (knownUserId?: string | null) => {
+      const id = knownUserId ?? userRef.current?.id ?? (await tokenStore.getSavedUser())?.id ?? null;
+      let discarded = 0;
+      try {
+        if (id) discarded = await clearOfflineData(id);
+      } catch {
+        // Nothing more can be done; signing out goes on.
+      }
+      await tokenStore.clear();
+      setSignedOutNotice(discarded > 0 ? FORCED_SIGN_OUT_NOTICE : null);
+      endSession();
+    },
+    [endSession],
+  );
 
   // Restore the session at launch: refresh, then ask who we are.
   useEffect(() => {
@@ -58,8 +89,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const refreshed = await authApi.refresh();
         if (cancelled) return;
         if (!refreshed) {
-          await tokenStore.clear();
-          endSession();
+          await forceSignOut();
           return;
         }
         // Read the current role from the server rather than trusting what was saved.
@@ -85,15 +115,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
           setRestoreError(error); // keep the saved session; let the person retry
         } else {
-          await tokenStore.clear();
-          endSession();
+          await forceSignOut();
         }
       }
     })();
     return () => {
       cancelled = true;
     };
-  }, [restoreAttempt, endSession]);
+  }, [restoreAttempt, forceSignOut]);
 
   // Opened with no connection: check the session as soon as S@H can be reached, and take the role from the server.
   useEffect(() => {
@@ -130,13 +159,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [unchecked]);
 
   // If a later request finds the session over, go back to sign-in.
-  useEffect(() => onSessionEnded(endSession), [endSession]);
+  useEffect(() => onSessionEnded(() => void forceSignOut()), [forceSignOut]);
 
   const acceptSignIn = useCallback(
     async (result: { accessToken: string; refreshToken: string; user: User }) => {
       await tokenStore.setTokens({ accessToken: result.accessToken, refreshToken: result.refreshToken });
       await rememberUser(result.user);
       queryClient.clear();
+      setSignedOutNotice(null);
       setUser(result.user);
       setUnchecked(false);
       setStatus("signedIn");
@@ -150,6 +180,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user,
       restoreError,
       retryRestore: () => setRestoreAttempt((n) => n + 1),
+      signedOutNotice,
+      dismissSignedOutNotice: () => setSignedOutNotice(null),
       signIn: async (email, password) => acceptSignIn(await authApi.login(email.trim(), password)),
       signUp: async (input) => acceptSignIn(await authApi.register(input)),
       signOut: async () => {
@@ -168,7 +200,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await authApi.changePassword(input, await tokenStore.getRefreshToken());
       },
     }),
-    [status, user, restoreError, acceptSignIn, endSession],
+    [status, user, restoreError, signedOutNotice, acceptSignIn, endSession],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

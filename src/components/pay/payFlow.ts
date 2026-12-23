@@ -43,7 +43,14 @@ export const initialPayState: PayState = { step: "starting" };
 
 /** Errors worth trying again: no connection, or a problem on our side. Anything else (a refusal) won't change by asking again. */
 export function isRetryableError(code: string): boolean {
-  return code === "NETWORK" || code === "SERVER_ERROR" || code === "INTERNAL_ERROR" || code === "RATE_LIMITED";
+  return (
+    code === "NETWORK" ||
+    code === "SERVER_ERROR" ||
+    code === "INTERNAL_ERROR" ||
+    code === "RATE_LIMITED" ||
+    code === "TEMPORARILY_BUSY" ||
+    code === "ACTION_IN_PROGRESS"
+  );
 }
 
 export function payReducer(state: PayState, action: PayAction): PayState {

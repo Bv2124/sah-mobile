@@ -36,6 +36,8 @@ export type ActionResult = { kind: "sent"; service: ServiceDetail } | { kind: "q
 export async function enqueueAction(deps: EnqueueDeps, user: LocalUser, serviceId: string, action: ActionInput): Promise<ActionResult> {
   const { type, payload } = toStored(action);
   const clientActionId = deps.uuid();
+  // When the person tapped, by this phone's clock. Kept as the item's createdAt, and sent as occurredAt on start and complete.
+  const occurredAt = deps.now().toISOString();
   const waiting = (await deps.repo.listForUser(user.id)).filter((item) => item.serviceId === serviceId);
 
   const stuck = waiting.find((item) => item.status === "failed");
@@ -46,7 +48,7 @@ export async function enqueueAction(deps: EnqueueDeps, user: LocalUser, serviceI
   let failedOnTheWay = false;
   if (waiting.length === 0 && deps.online()) {
     try {
-      const service = await deps.send({ clientActionId, serviceId, type, payload });
+      const service = await deps.send({ clientActionId, serviceId, type, payload, occurredAt });
       await deps.onSent(service);
       return { kind: "sent", service };
     } catch (error) {
@@ -70,7 +72,7 @@ export async function enqueueAction(deps: EnqueueDeps, user: LocalUser, serviceI
     serviceId,
     type,
     payload,
-    createdAt: deps.now().toISOString(),
+    createdAt: occurredAt,
     attempts: failedOnTheWay ? 1 : 0,
   });
   if (failedOnTheWay) deps.engine.noteFailure(item);

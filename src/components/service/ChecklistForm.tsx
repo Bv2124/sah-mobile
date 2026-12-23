@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Keyboard, StyleSheet, View } from "react-native";
 import { errorMessage } from "@/api/errors";
 import { Button, Card, Checkbox, ErrorState, Loading, Text, TextField } from "@/components/ui";
 import { spacing } from "@/constants/theme";
+import { useChecklistDraft } from "@/hooks/useChecklistDraft";
 import { useMeta } from "@/hooks/useMeta";
 import { useSaveChecklist } from "@/hooks/useServices";
 import type { ChecklistPhase } from "@/types/api";
@@ -54,8 +55,18 @@ export function ChecklistForm({ serviceId, phase, onSaved }: Props) {
   const [submitted, setSubmitted] = useState(false);
   /** What the API said about the last save. It is out of date as soon as anything is edited. */
   const [apiErrors, setApiErrors] = useState<ChecklistErrors | null>(null);
+  // A half-filled check is kept on the phone, so closing the app (or the phone dying) doesn't lose it.
+  const saved = useChecklistDraft(serviceId, phase, (restored) => {
+    setDraft(restored);
+    // Items that already have a note keep their note box open.
+    setAsked(Object.fromEntries(Object.entries(restored.notes).filter(([, note]) => note.length > 0).map(([key]) => [key, true])));
+  });
+  const { onChange: saveDraft } = saved;
+  useEffect(() => {
+    if (saved.ready) saveDraft(draft);
+  }, [draft, saved.ready, saveDraft]);
 
-  if (meta.isPending) return <Loading label="Loading the checklist…" />;
+  if (meta.isPending || !saved.ready) return <Loading label="Loading the checklist…" />;
   if (meta.isError) return <ErrorState message={errorMessage(meta.error)} onRetry={() => void meta.refetch()} />;
 
   const template = meta.data.checklistTemplate;
@@ -78,6 +89,7 @@ export function ChecklistForm({ serviceId, phase, onSaved }: Props) {
       setApiErrors(fieldErrorsFromApi(error, template.map((item) => item.key)));
       return;
     }
+    await saved.clear(); // the check is saved (or waiting to sync): the draft is no longer needed
     onSaved();
   };
 

@@ -52,7 +52,7 @@ export default function ClientReview() {
     return (
       <Screen edges={["left", "right", "bottom"]} contentStyle={{ justifyContent: "center" }}>
         <EmptyState
-          icon="time-outline"
+          art="hourglass"
           title="You can't review this yet"
           message="You can review the service once the technician has finished the work."
         />

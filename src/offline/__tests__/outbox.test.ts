@@ -81,7 +81,7 @@ describe("enqueueAction: with a connection", () => {
     const t = await setup();
     const result = await t.enqueue("svc_1", { type: "start" });
     expect(result.kind).toBe("sent");
-    expect(t.send).toHaveBeenCalledWith({ clientActionId: "uuid-1", serviceId: "svc_1", type: "start", payload: {} });
+    expect(t.send).toHaveBeenCalledWith({ clientActionId: "uuid-1", serviceId: "svc_1", type: "start", payload: {}, occurredAt: NOW.toISOString() });
     expect(t.onSent).toHaveBeenCalledTimes(1);
     expect(await t.list()).toEqual([]);
   });

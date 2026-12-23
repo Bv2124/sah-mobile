@@ -1,5 +1,6 @@
-import { ActivityIndicator, Pressable, StyleSheet, type PressableProps } from "react-native";
-import { MIN_TOUCH, colors, fontSize, radius, spacing } from "@/constants/theme";
+import { Pressable, StyleSheet, View, type PressableProps } from "react-native";
+import { MIN_TOUCH, colors, fontSize, radius, shadow, spacing } from "@/constants/theme";
+import { SahLoaderImage } from "./SahLoader";
 import { Text } from "./Text";
 
 type Variant = "primary" | "secondary" | "danger" | "ghost";
@@ -34,13 +35,17 @@ export function Button({ label, variant = "primary", loading = false, disabled, 
       disabled={inactive}
       style={({ pressed }) => [
         styles.base,
-        { backgroundColor: p.bg, borderColor: p.border, opacity: loading ? 0.55 : pressed ? 0.85 : 1 },
+        { backgroundColor: p.bg, borderColor: p.border, opacity: pressed ? 0.85 : 1 },
+        variant === "primary" && !inactive ? shadow : null,
         typeof style === "function" ? undefined : style,
       ]}
       {...props}
     >
       {loading ? (
-        <ActivityIndicator color={p.fg} accessibilityLabel="Please wait" />
+        // The S@H loader on a small white disc, so it reads on every button colour.
+        <View style={styles.loader} accessibilityLabel="Please wait">
+          <SahLoaderImage size={30} />
+        </View>
       ) : (
         <Text style={{ color: p.fg, fontSize: fontSize.body, fontWeight: "600" }}>{label}</Text>
       )}
@@ -49,10 +54,11 @@ export function Button({ label, variant = "primary", loading = false, disabled, 
 }
 
 const styles = StyleSheet.create({
+  loader: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.white, alignItems: "center", justifyContent: "center" },
   base: {
-    minHeight: MIN_TOUCH,
+    minHeight: MIN_TOUCH + 4,
     paddingHorizontal: spacing.xl,
-    borderRadius: radius.md,
+    borderRadius: radius.lg,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",

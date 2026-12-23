@@ -4,7 +4,8 @@ import { useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
 import { FormTextField } from "@/components/FormTextField";
-import { Button, Screen, Text, type InputRef } from "@/components/ui";
+import { Logo } from "@/components/brand/Logo";
+import { Banner, Button, Screen, Text, type InputRef } from "@/components/ui";
 import { useAuth } from "@/auth/AuthProvider";
 import { colors } from "@/constants/theme";
 import { applyApiError } from "@/utils/forms";
@@ -53,6 +54,7 @@ export default function RegisterScreen() {
 
   return (
     <Screen>
+      <Logo size="md" />
       <Text variant="heading">Create your account</Text>
       <Text variant="small">For clients who want to book services at home.</Text>
       <FormTextField control={control} name="name" label="Full name" autoComplete="name" textContentType="name" returnKeyType="next" onSubmitEditing={() => emailRef.current?.focus()} />
@@ -106,11 +108,7 @@ export default function RegisterScreen() {
         returnKeyType="go"
         onSubmitEditing={() => void onSubmit()}
       />
-      {formError ? (
-        <Text variant="error" accessibilityLiveRegion="polite">
-          {formError}
-        </Text>
-      ) : null}
+      {formError ? <Banner tone="error">{formError}</Banner> : null}
       <Button label="Create account" onPress={() => void onSubmit()} loading={isSubmitting} />
       <Link href="/login" accessibilityRole="link" style={{ color: colors.teal, fontSize: 16, fontWeight: "600", paddingVertical: 14, textAlign: "center" }}>
         Already have an account? Sign in

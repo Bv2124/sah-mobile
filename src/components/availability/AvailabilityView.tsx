@@ -16,7 +16,7 @@ import {
   type WeekRow,
 } from "@/utils/availability";
 import { todayYmd, type CalendarContext } from "@/utils/calendar";
-import { formatRange, formatYmd, fromYmdHm, toHm, toYmd, tomorrowYmd } from "@/utils/time";
+import { earliestPickableDay, formatRange, formatYmd, fromYmdHm, toHm, toYmd, tomorrowYmd } from "@/utils/time";
 import { MonthCalendar } from "./MonthCalendar";
 
 /**
@@ -28,18 +28,20 @@ export function AvailabilityView() {
   const holidays = useHolidays();
   // The day picked on the calendar for a new time off; the form below starts from it.
   const [timeOffDay, setTimeOffDay] = useState<string | null>(null);
+  // The week as it is being edited and not yet saved (null = nothing edited): the calendar shows it, marked as unsaved.
+  const [draft, setDraft] = useState<WeekRow[] | null>(null);
   const data = availability.data;
   const calendar = useMemo<CalendarContext | null>(
     () =>
       data
         ? {
             today: todayYmd(),
-            week: data.weeklySet ? rowsFrom(data) : null,
+            week: draft ?? (data.weeklySet ? rowsFrom(data) : null),
             timeOff: data.timeOff,
             holidays: new Map((holidays.data?.items ?? []).map((h) => [h.date, h.name])),
           }
         : null,
-    [data, holidays.data],
+    [data, draft, holidays.data],
   );
 
   if (availability.isPending) return <Loading label="Loading your availability…" />;
@@ -53,15 +55,24 @@ export function AvailabilityView() {
 
   return (
     <Screen edges={["left", "right"]}>
-      {calendar ? <MonthCalendar context={calendar} onAddTimeOff={setTimeOffDay} /> : null}
-      <WeekCard weeklySet={availability.data.weeklySet} weekly={availability.data.weekly} />
+      {calendar ? <MonthCalendar context={calendar} unsaved={draft !== null} onAddTimeOff={setTimeOffDay} /> : null}
+      <WeekCard weeklySet={availability.data.weeklySet} weekly={availability.data.weekly} onDraft={setDraft} />
       <TimeOffCard key={timeOffDay ?? "none"} initialDay={timeOffDay} timeOff={availability.data.timeOff} />
       <HolidaysCard />
     </Screen>
   );
 }
 
-function WeekCard({ weeklySet, weekly }: { weeklySet: boolean; weekly: Parameters<typeof rowsFrom>[0]["weekly"] }) {
+function WeekCard({
+  weeklySet,
+  weekly,
+  onDraft,
+}: {
+  weeklySet: boolean;
+  weekly: Parameters<typeof rowsFrom>[0]["weekly"];
+  /** Tells the screen the week being edited (null once it is saved or cleared), so the calendar can show it. */
+  onDraft: (rows: WeekRow[] | null) => void;
+}) {
   const save = useSaveWeekly();
   const [rows, setRows] = useState<WeekRow[]>(() => rowsFrom({ weeklySet, weekly }));
   const [saved, setSaved] = useState(false);
@@ -69,7 +80,9 @@ function WeekCard({ weeklySet, weekly }: { weeklySet: boolean; weekly: Parameter
 
   const change = (weekday: number, patch: Partial<WeekRow>) => {
     setSaved(false);
-    setRows((current) => current.map((row) => (row.weekday === weekday ? { ...row, ...patch } : row)));
+    const next = rows.map((row) => (row.weekday === weekday ? { ...row, ...patch } : row));
+    setRows(next);
+    onDraft(next);
   };
 
   const onSave = async () => {
@@ -77,6 +90,7 @@ function WeekCard({ weeklySet, weekly }: { weeklySet: boolean; weekly: Parameter
     setSaved(false);
     try {
       await save.mutateAsync(toWeeklyInput(rows));
+      onDraft(null);
       setSaved(true);
     } catch (error) {
       setProblem(errorMessage(error));
@@ -89,13 +103,14 @@ function WeekCard({ weeklySet, weekly }: { weeklySet: boolean; weekly: Parameter
     try {
       await save.mutateAsync({ days: [] });
       setRows(suggestedWeek());
+      onDraft(null);
       setSaved(true);
     } catch (error) {
       setProblem(errorMessage(error));
     }
   };
 
-  const today = fromYmdHm(toYmd(new Date()));
+  const today = earliestPickableDay();
   return (
     <Card style={{ gap: spacing.md }}>
       <Text variant="title" accessibilityRole="header">
@@ -184,7 +199,7 @@ function TimeOffCard({ timeOff, initialDay }: { timeOff: { id: string; startAt: 
     }
   };
 
-  const minimum = fromYmdHm(toYmd(new Date()));
+  const minimum = earliestPickableDay();
   return (
     <Card style={{ gap: spacing.md }}>
       <Text variant="title" accessibilityRole="header">

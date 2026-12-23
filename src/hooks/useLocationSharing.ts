@@ -7,7 +7,7 @@ import { LocationSharer, toSendOutcome, type SendOutcome } from "@/realtime/Loca
 import { useRealtime } from "@/realtime/SocketProvider";
 import type { LocationUpdateResult } from "@/realtime/types";
 import type { ServiceDetail } from "@/types/api";
-import { SHARE_DISTANCE_M, SHARE_EVERY_MS, toFix, type Fix } from "@/utils/geo";
+import { SHARE_DISTANCE_M, SHARE_EVERY_MS, SILENCE_CHECK_MS, shouldFallbackPoll, toFix, type Fix } from "@/utils/geo";
 import { useAtTime } from "./useAtTime";
 
 /** True while S@H is on the screen. Sharing happens only then: no background location (it would need a custom build). */
@@ -36,8 +36,9 @@ export interface LocationSharing {
  * open and the app is on the screen. Which positions go out, and what to do when the server says no, is
  * LocationSharer; this hook only connects it to the phone's location service, permission and app state.
  *
- * The phone reports a new position every 30 seconds or 50 metres (Android; iOS reports by distance only), so a 30-second
- * timer also reads the position – a technician standing still still shows as "Updated 20 seconds ago".
+ * One source of positions: the phone's location watcher, which reports every 30 seconds or 50 metres (Android; iOS reports
+ * by distance only). Only if the watcher has said nothing for a minute, the position is read directly now and then (a
+ * safety net, spaced 30 seconds apart) so a technician standing still on iOS doesn't go quiet.
  */
 export function useLocationSharing(service: ServiceDetail): LocationSharing {
   const { connection } = useRealtime();
@@ -84,6 +85,8 @@ export function useLocationSharing(service: ServiceDetail): LocationSharing {
     let cancelled = false;
     let subscription: Location.LocationSubscription | undefined;
     let reading = false;
+    let lastWatcherAt = Date.now();
+    let lastPollAt: number | null = null;
 
     const send = async (fix: Fix): Promise<SendOutcome> => {
       try {
@@ -116,12 +119,13 @@ export function useLocationSharing(service: ServiceDetail): LocationSharing {
       setFailed(false);
       void sharer.offer(fix, force);
     };
-    // One read at a time: a phone without a fix yet can take a while to answer.
-    const readNow = async (force: boolean) => {
+    // The fallback: one read at a time (a phone without a fix yet can take a while to answer).
+    const readNow = async () => {
       if (reading) return;
       reading = true;
+      lastPollAt = Date.now();
       try {
-        offer(await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), force);
+        offer(await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }), true);
       } catch {
         if (!cancelled) setFailed(true);
       } finally {
@@ -131,7 +135,10 @@ export function useLocationSharing(service: ServiceDetail): LocationSharing {
 
     Location.watchPositionAsync(
       { accuracy: Location.Accuracy.Balanced, timeInterval: SHARE_EVERY_MS, distanceInterval: SHARE_DISTANCE_M },
-      (position) => offer(position, false),
+      (position) => {
+        lastWatcherAt = Date.now();
+        offer(position, false);
+      },
     )
       .then((created) => {
         if (cancelled) created.remove();
@@ -140,8 +147,9 @@ export function useLocationSharing(service: ServiceDetail): LocationSharing {
       .catch(() => {
         if (!cancelled) setFailed(true);
       });
-    void readNow(false);
-    const timer = setInterval(() => void readNow(true), SHARE_EVERY_MS);
+    const timer = setInterval(() => {
+      if (shouldFallbackPoll(Date.now(), lastWatcherAt, lastPollAt)) void readNow();
+    }, SILENCE_CHECK_MS);
 
     return () => {
       cancelled = true;

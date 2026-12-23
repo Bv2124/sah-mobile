@@ -10,7 +10,7 @@ import type { PaymentItem } from "@/types/api";
 import { labelOf } from "@/utils/meta";
 import { formatRupees } from "@/utils/money";
 import { formatRange } from "@/utils/time";
-import { isWaitingForPayment, payButtonLabel, paymentStatusText, paymentTone } from "./paymentText";
+import { feeButtonLabel, feeKeptText, isFeeDue, isWaitingForPayment, payButtonLabel, paymentStatusText, paymentTone, refundText } from "./paymentText";
 
 const SCOPES: { value: PaymentScope; label: string }[] = [
   { value: "to-pay", label: "To pay" },
@@ -24,11 +24,13 @@ function PaymentCard({ item, onOpen, onPay }: { item: PaymentItem; onOpen: () =>
   const typeLabel = labelOf(meta?.serviceTypes, item.service.type);
   const when = formatRange(item.service.startAt, item.service.endAt);
   const status = paymentStatusText(item);
+  const feeDue = isFeeDue(item);
+  const extra = [refundText(item), feeKeptText(item)].filter((line): line is string => line !== null);
   return (
     <View style={styles.card}>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={[item.service.code, typeLabel, when, formatRupees(item.amountPaise), status].join(", ")}
+        accessibilityLabel={[item.service.code, typeLabel, when, formatRupees(item.amountPaise), status, ...extra].join(", ")}
         onPress={onOpen}
         style={({ pressed }) => [styles.cardBody, pressed && styles.pressed]}
       >
@@ -39,8 +41,13 @@ function PaymentCard({ item, onOpen, onPay }: { item: PaymentItem; onOpen: () =>
         <Text variant="body">{typeLabel}</Text>
         <Text variant="small">{when}</Text>
         <Badge label={status} tone={paymentTone(item)} />
+        {extra.map((line) => (
+          <Text key={line} variant="small">
+            {line}
+          </Text>
+        ))}
       </Pressable>
-      {item.canPay ? <Button label={payButtonLabel(item.amountPaise)} onPress={onPay} /> : null}
+      {item.canPay ? <Button label={feeDue ? feeButtonLabel(item.cancellationFeePaise) : payButtonLabel(item.amountPaise)} onPress={onPay} /> : null}
     </View>
   );
 }
@@ -94,9 +101,9 @@ export function PaymentsView() {
           }}
           ListEmptyComponent={
             scope === "to-pay" ? (
-              <EmptyState icon="checkmark-done-outline" title="Nothing to pay right now" message="When a service needs paying, you'll find it here." />
+              <EmptyState art="check" title="Nothing to pay right now" message="When a service needs paying, you'll find it here." />
             ) : (
-              <EmptyState icon="card-outline" title="No payments yet" message="Once you book a service, its payment appears here." />
+              <EmptyState art="armchair" title="No payments yet" message="Once you book a service, its payment appears here." />
             )
           }
           ListFooterComponent={payments.isFetchingNextPage ? <Loading label="Loading more…" /> : undefined}

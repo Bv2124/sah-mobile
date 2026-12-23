@@ -1,30 +1,24 @@
-import { Ionicons } from "@expo/vector-icons";
-import { StyleSheet, View } from "react-native";
-import { colors, spacing } from "@/constants/theme";
-import { Button } from "./Button";
-import { Text } from "./Text";
+import { NETWORK_MESSAGE } from "@/api/errors";
+import { StatusView } from "./StatusView";
 
 interface ErrorStateProps {
   message: string;
   onRetry?: () => void;
 }
 
+/**
+ * "We couldn't load this", with a way to try again. When the reason is that the phone can't reach S@H at all
+ * (the API client's NETWORK_MESSAGE) it shows the offline picture and says so; anything else gets the toolbox.
+ */
 export function ErrorState({ message, onRetry }: ErrorStateProps) {
+  const offline = message === NETWORK_MESSAGE;
   return (
-    <View style={styles.wrap} accessibilityLiveRegion="polite">
-      <Ionicons name="alert-circle-outline" size={40} color={colors.heart} accessibilityElementsHidden importantForAccessibility="no" />
-      <Text variant="title" accessibilityRole="header" style={styles.center}>
-        {"We couldn't load this"}
-      </Text>
-      <Text variant="small" style={styles.center}>
-        {message}
-      </Text>
-      {onRetry ? <Button label="Try again" onPress={onRetry} /> : null}
-    </View>
+    <StatusView
+      compact
+      art={offline ? "offline" : "toolbox"}
+      title={offline ? "We couldn't reach the internet" : "We couldn't load this"}
+      message={offline ? "Check your connection and try again." : message}
+      primary={onRetry ? { label: "Try again", onPress: onRetry } : undefined}
+    />
   );
 }
-
-const styles = StyleSheet.create({
-  wrap: { alignItems: "center", gap: spacing.md, padding: spacing.xl },
-  center: { textAlign: "center" },
-});

@@ -22,7 +22,16 @@ const TONES: Record<DayKind, { background: string; border: string }> = {
  * The person's month at a glance: working days, days off, time off and company holidays. Tap a day to read what it means
  * and, if it hasn't passed, to start a time off for it.
  */
-export function MonthCalendar({ context, onAddTimeOff }: { context: CalendarContext; onAddTimeOff: (ymd: string) => void }) {
+export function MonthCalendar({
+  context,
+  unsaved = false,
+  onAddTimeOff,
+}: {
+  context: CalendarContext;
+  /** The working days shown are changes not saved yet. */
+  unsaved?: boolean;
+  onAddTimeOff: (ymd: string) => void;
+}) {
   const [shown, setShown] = useState(() => {
     const [y, m] = context.today.split("-").map(Number) as [number, number];
     return { year: y, month: m - 1 };
@@ -41,6 +50,11 @@ export function MonthCalendar({ context, onAddTimeOff }: { context: CalendarCont
       <Text variant="title" accessibilityRole="header">
         My calendar
       </Text>
+      {unsaved ? (
+        <Text variant="label" accessibilityLiveRegion="polite">
+          Showing your changes to the week. They are not saved yet.
+        </Text>
+      ) : null}
       <View style={styles.nav}>
         <Button label="Earlier" variant="secondary" onPress={() => move(-1)} accessibilityLabel="Show the month before" />
         <Text variant="label" accessibilityLiveRegion="polite" style={styles.monthTitle}>

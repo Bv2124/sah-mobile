@@ -1,14 +1,15 @@
 import { useRouter } from "expo-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { FlatList, RefreshControl, View } from "react-native";
 import { errorMessage } from "@/api/errors";
 import type { ServiceScope } from "@/api/services";
 import { OfflineNotice } from "@/components/OfflineNotice";
 import { ServiceCard } from "@/components/service/ServiceCard";
 import { traineeServiceRows, type TraineeRow } from "@/components/service/viewHelpers";
-import { ErrorState, Loading, Screen, SegmentedControl, Text } from "@/components/ui";
+import { ErrorState, Loading, Screen, SkeletonList, SegmentedControl, Text } from "@/components/ui";
 import { colors, spacing } from "@/constants/theme";
 import { useMeta } from "@/hooks/useMeta";
+import { useSyncLabels } from "@/hooks/useOffline";
 import { useServices } from "@/hooks/useServices";
 import type { ServiceListItem } from "@/types/api";
 
@@ -27,7 +28,9 @@ export function TraineeServicesView() {
   const router = useRouter();
   const [scope, setScope] = useState<ServiceScope>("upcoming");
   const services = useServices(scope);
-  useMeta(); // start loading labels early; the cards need them
+  const { data: meta } = useMeta(); // loaded once here; every card gets its labels from it
+  const syncLabel = useSyncLabels();
+  const open = useCallback((id: string) => router.push(`/trainee/service/${id}`), [router]);
 
   const rows = useMemo(() => traineeServiceRows(services.items, scope, !services.hasNextPage), [services.items, scope, services.hasNextPage]);
 
@@ -40,14 +43,14 @@ export function TraineeServicesView() {
       );
     }
     if (row.kind === "empty") return <Text variant="small">{row.message}</Text>;
-    return <ServiceCard variant="work" service={row.item} onPress={() => router.push(`/trainee/service/${row.item.id}`)} />;
+    return <ServiceCard variant="work" service={row.item} meta={meta} syncLabel={syncLabel(row.item.id)} onOpen={open} />;
   };
 
   return (
     <Screen scroll={false} edges={["left", "right"]}>
       <SegmentedControl options={SCOPES} value={scope} onChange={setScope} />
       {services.isPending ? (
-        <Loading label="Loading your services…" />
+        <SkeletonList label="Loading your services…" />
       ) : services.isError && services.data === undefined ? (
         <ErrorState message={errorMessage(services.error)} onRetry={() => void services.refetch()} />
       ) : (

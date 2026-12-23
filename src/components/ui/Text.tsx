@@ -1,13 +1,13 @@
 import { useEffect } from "react";
 import { AccessibilityInfo, Platform, Text as RNText, type TextProps as RNTextProps } from "react-native";
-import { colors, fontSize } from "@/constants/theme";
+import { colors, fontSize, fonts } from "@/constants/theme";
 
 export type TextVariant = "display" | "heading" | "title" | "body" | "label" | "small" | "error";
 
 const variants: Record<TextVariant, object> = {
-  display: { fontSize: fontSize.display, fontWeight: "700", color: colors.ink },
-  heading: { fontSize: fontSize.heading, fontWeight: "700", color: colors.ink },
-  title: { fontSize: fontSize.title, fontWeight: "600", color: colors.ink },
+  display: { fontSize: fontSize.display, fontFamily: fonts.serifBold, color: colors.ink },
+  heading: { fontSize: fontSize.heading, fontFamily: fonts.serifBold, color: colors.ink },
+  title: { fontSize: fontSize.title, fontFamily: fonts.serifSemiBold, color: colors.ink },
   body: { fontSize: fontSize.body, color: colors.text },
   label: { fontSize: fontSize.small, fontWeight: "600", color: colors.ink },
   small: { fontSize: fontSize.small, color: colors.textMuted },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { signOutWarning, syncResultText, syncStatusText } from "../syncText";
+import { signOutWarning, syncLabelFor, syncResultText, syncStatusText } from "../syncText";
 
 describe("syncStatusText", () => {
   it("says everything is synced when nothing waits", () => {
@@ -53,5 +53,18 @@ describe("signOutWarning", () => {
     expect(one?.message).toContain("1 change on this phone hasn't reached S@H yet");
     expect(one?.message).toContain("Sync now");
     expect(signOutWarning(2, 1)?.message).toContain("3 changes on this phone haven't reached S@H yet");
+  });
+});
+
+describe("syncLabelFor", () => {
+  it("says nothing for a service with nothing on the phone", () => {
+    expect(syncLabelFor(undefined)).toBeNull();
+    expect(syncLabelFor({ waiting: [], failed: [] })).toBeNull();
+  });
+
+  it("says a change is waiting, and puts a failed one first", () => {
+    expect(syncLabelFor({ waiting: [{}], failed: [] })).toBe("Waiting to sync");
+    expect(syncLabelFor({ waiting: [{}], failed: [{}] })).toBe("Couldn't sync");
+    expect(syncLabelFor({ waiting: [], failed: [{}] })).toBe("Couldn't sync");
   });
 });

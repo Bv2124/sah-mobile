@@ -1,13 +1,14 @@
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { FlatList, RefreshControl, View } from "react-native";
 import { errorMessage } from "@/api/errors";
 import type { ServiceScope } from "@/api/services";
 import { OfflineNotice } from "@/components/OfflineNotice";
 import { ServiceCard } from "@/components/service/ServiceCard";
-import { EmptyState, ErrorState, Loading, Screen, SegmentedControl, Text } from "@/components/ui";
+import { EmptyState, ErrorState, Loading, Screen, SkeletonList, SegmentedControl, Text } from "@/components/ui";
 import { colors, spacing } from "@/constants/theme";
 import { useMeta } from "@/hooks/useMeta";
+import { useSyncLabels } from "@/hooks/useOffline";
 import { useServices } from "@/hooks/useServices";
 
 const SCOPES: { value: ServiceScope; label: string }[] = [
@@ -22,13 +23,15 @@ export function ServiceListView({ basePath }: { basePath: "/technician" | "/trai
   const router = useRouter();
   const [scope, setScope] = useState<ServiceScope>("upcoming");
   const services = useServices(scope);
-  useMeta(); // start loading labels early; the cards need them
+  const { data: meta } = useMeta(); // loaded once here; every card gets its labels from it
+  const syncLabel = useSyncLabels();
+  const open = useCallback((id: string) => router.push(`${basePath}/service/${id}`), [router, basePath]);
 
   return (
     <Screen scroll={false} edges={["left", "right"]}>
       <SegmentedControl options={SCOPES} value={scope} onChange={setScope} />
       {services.isPending ? (
-        <Loading label="Loading your services…" />
+        <SkeletonList label="Loading your services…" />
       ) : services.isError && services.data === undefined ? (
         <ErrorState message={errorMessage(services.error)} onRetry={() => void services.refetch()} />
       ) : (
@@ -38,9 +41,7 @@ export function ServiceListView({ basePath }: { basePath: "/technician" | "/trai
         <FlatList
           data={services.items}
           keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <ServiceCard variant="work" service={item} onPress={() => router.push(`${basePath}/service/${item.id}`)} />
-          )}
+          renderItem={({ item }) => <ServiceCard variant="work" service={item} meta={meta} syncLabel={syncLabel(item.id)} onOpen={open} />}
           ItemSeparatorComponent={Separator}
           contentContainerStyle={{ flexGrow: 1, paddingBottom: spacing.xl }}
           refreshControl={
@@ -58,12 +59,12 @@ export function ServiceListView({ basePath }: { basePath: "/technician" | "/trai
           ListEmptyComponent={
             scope === "upcoming" ? (
               <EmptyState
-                icon="calendar-outline"
+                art="armchair"
                 title="No upcoming services"
                 message="When a coordinator assigns you a service, it appears here."
               />
             ) : (
-              <EmptyState icon="time-outline" title="No past services yet" message="Completed and cancelled services appear here." />
+              <EmptyState art="hourglass" title="No past services yet" message="Completed and cancelled services appear here." />
             )
           }
           ListFooterComponent={services.isFetchingNextPage ? <Loading label="Loading more…" /> : undefined}

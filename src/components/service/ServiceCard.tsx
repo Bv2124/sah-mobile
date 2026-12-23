@@ -1,9 +1,8 @@
+import { memo } from "react";
 import { Pressable, StyleSheet, View } from "react-native";
 import { Badge, Card, StatusChip, Text } from "@/components/ui";
 import { STATUS_LABELS } from "@/constants/labels";
-import { useMeta } from "@/hooks/useMeta";
-import { useServiceSync } from "@/hooks/useOffline";
-import type { ServiceListItem } from "@/types/api";
+import type { Meta, Option, ServiceListItem } from "@/types/api";
 import { formatRupees } from "@/utils/money";
 import { labelOf } from "@/utils/meta";
 import { formatRange } from "@/utils/time";
@@ -12,11 +11,17 @@ import { formatRange } from "@/utils/time";
  * The small badges on a technician's service: the priority in words, then Overnight, Sample and Co-technician when
  * they apply. Shared by the list cards and the header of the service screen.
  */
-export function WorkBadges({ service }: { service: Pick<ServiceListItem, "overnight" | "isSample" | "priority" | "myRole"> }) {
-  const { data: meta } = useMeta();
+export function WorkBadges({
+  service,
+  priorities,
+}: {
+  service: Pick<ServiceListItem, "overnight" | "isSample" | "priority" | "myRole">;
+  /** The priority labels from /meta (undefined while they load). Passed in so rows don't each subscribe to /meta. */
+  priorities: Option[] | undefined;
+}) {
   return (
     <View style={styles.badges}>
-      <Badge label={`${labelOf(meta?.priorities, service.priority)} priority`} tone={service.priority === "HIGH" ? "warning" : "neutral"} />
+      <Badge label={`${labelOf(priorities, service.priority)} priority`} tone={service.priority === "HIGH" ? "warning" : "neutral"} />
       {service.overnight ? <Badge label="Overnight" tone="info" /> : null}
       {service.isSample ? <Badge label="Sample" tone="neutral" /> : null}
       {service.myRole === "CO_TECH" ? <Badge label="Co-technician" tone="neutral" /> : null}
@@ -24,22 +29,26 @@ export function WorkBadges({ service }: { service: Pick<ServiceListItem, "overni
   );
 }
 
+/** The labels a card needs from /meta. The list loads /meta once and hands this to every card. */
+export type CardMeta = Pick<Meta, "serviceTypes" | "priorities">;
+
 interface ServiceCardProps {
   service: ServiceListItem;
-  onPress: () => void;
-  /** "client" (default) shows the price. "work" is for technicians: address and priority, and no price. */
+  /** Called with the service's id. Pass one stable function for the whole list so unchanged cards are not redrawn. */
+  onOpen: (serviceId: string) => void;
+  /** From the list's single useMeta (undefined while it loads). */
+  meta: CardMeta | undefined;
+  /** "Waiting to sync" / "Couldn't sync" for changes on this phone that S@H doesn't have yet, or null. See syncLabelFor. */
+  syncLabel?: string | null;
+  /** "client" (default) shows the price. "work" is for technicians: address and priority, and no price (the API sends none). */
   variant?: "client" | "work";
 }
 
 /** One row of a services list: code, type, when and status, then the price (clients) or address and priority (technicians). */
-export function ServiceCard({ service, onPress, variant = "client" }: ServiceCardProps) {
-  const { data: meta } = useMeta();
+function ServiceCardView({ service, onOpen, meta, syncLabel = null, variant = "client" }: ServiceCardProps) {
   const typeLabel = labelOf(meta?.serviceTypes, service.type);
   const when = formatRange(service.startAt, service.endAt);
   const work = variant === "work";
-  // Changes made on this phone that S@H doesn't have yet (technicians and trainees only; for others this is always empty).
-  const { waiting, failed } = useServiceSync(service.id);
-  const syncLabel = failed.length > 0 ? "Couldn't sync" : waiting.length > 0 ? "Waiting to sync" : null;
 
   // The whole card is one button, so its spoken label has to carry everything the card shows.
   const spoken = [service.code, typeLabel, when, STATUS_LABELS[service.status]];
@@ -49,7 +58,7 @@ export function ServiceCard({ service, onPress, variant = "client" }: ServiceCar
     if (service.overnight) spoken.push("Overnight");
     if (service.isSample) spoken.push("Sample");
     if (service.myRole === "CO_TECH") spoken.push("Co-technician");
-  } else {
+  } else if (service.amountPaise !== null) {
     spoken.push(formatRupees(service.amountPaise));
   }
 
@@ -57,7 +66,7 @@ export function ServiceCard({ service, onPress, variant = "client" }: ServiceCar
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={spoken.join(", ")}
-      onPress={onPress}
+      onPress={() => onOpen(service.id)}
       style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}
     >
       <Card>
@@ -73,7 +82,7 @@ export function ServiceCard({ service, onPress, variant = "client" }: ServiceCar
             <Text variant="body" numberOfLines={2}>
               {service.address}
             </Text>
-            <WorkBadges service={service} />
+            <WorkBadges service={service} priorities={meta?.priorities} />
           </>
         ) : (
           <View style={styles.bottom}>
@@ -81,13 +90,16 @@ export function ServiceCard({ service, onPress, variant = "client" }: ServiceCar
               {service.overnight ? <Badge label="Overnight" tone="info" /> : null}
               {service.isSample ? <Badge label="Sample" tone="neutral" /> : null}
             </View>
-            <Text variant="label">{formatRupees(service.amountPaise)}</Text>
+            {service.amountPaise !== null ? <Text variant="label">{formatRupees(service.amountPaise)}</Text> : null}
           </View>
         )}
       </Card>
     </Pressable>
   );
 }
+
+/** Redrawn only when its own service, labels or sync state change, not whenever anything else in the list does. */
+export const ServiceCard = memo(ServiceCardView);
 
 const styles = StyleSheet.create({
   top: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },

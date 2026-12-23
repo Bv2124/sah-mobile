@@ -2,19 +2,26 @@ import { describe, expect, it } from "vitest";
 import type { PaymentItem, ServiceDetail } from "@/types/api";
 import {
   canPayNow,
+  feeButtonLabel,
+  feeKeptText,
+  isFeeDue,
   isWaitingForPayment,
   payButtonLabel,
   paymentHint,
   paymentStatusText,
   paymentTone,
+  refundText,
   payoutStatusText,
   payoutTone,
 } from "../paymentText";
 
-type ItemFacts = Pick<PaymentItem, "status" | "canPay" | "service">;
-const item = (over: { status?: PaymentItem["status"]; canPay?: boolean; serviceStatus?: PaymentItem["service"]["status"]; mode?: PaymentItem["service"]["paymentMode"] } = {}): ItemFacts => ({
+type ItemFacts = Pick<PaymentItem, "status" | "canPay" | "service"> & { cancellationFeePaise?: number };
+const item = (
+  over: { status?: PaymentItem["status"]; canPay?: boolean; serviceStatus?: PaymentItem["service"]["status"]; mode?: PaymentItem["service"]["paymentMode"]; fee?: number } = {},
+): ItemFacts => ({
   status: over.status ?? "PENDING",
   canPay: over.canPay ?? false,
+  cancellationFeePaise: over.fee ?? 0,
   service: { paymentMode: over.mode ?? "PAY_BEFORE", status: over.serviceStatus ?? "ASSIGNED" } as PaymentItem["service"],
 });
 
@@ -66,6 +73,38 @@ describe("isWaitingForPayment", () => {
   });
 });
 
+describe("cancellation fee and refund", () => {
+  it("labels the fee button with the amount", () => {
+    expect(feeButtonLabel(15000)).toBe("Cancellation fee ₹150.00 – pay now");
+  });
+  it("knows a fee is due only for a cancelled, unpaid service with a fee", () => {
+    expect(isFeeDue(item({ serviceStatus: "CANCELLED", fee: 15000 }))).toBe(true);
+    expect(isFeeDue(item({ serviceStatus: "CANCELLED", fee: 0 }))).toBe(false);
+    expect(isFeeDue(item({ serviceStatus: "ASSIGNED", fee: 15000 }))).toBe(false);
+    expect(isFeeDue(item({ status: "REFUND_PENDING", serviceStatus: "CANCELLED", fee: 15000 }))).toBe(false);
+  });
+  it("lists a fee that is due under 'To pay', and says so in words", () => {
+    const due = item({ serviceStatus: "CANCELLED", fee: 15000, canPay: true });
+    expect(isWaitingForPayment(due)).toBe(true);
+    expect(paymentStatusText(due)).toBe("Cancellation fee to pay");
+    expect(paymentTone(due)).toBe("warning");
+    expect(paymentStatusText({ ...due, canPay: false })).toBe("Cancellation fee due");
+  });
+  it("says refunds in rupees and words", () => {
+    expect(refundText({ status: "REFUND_PENDING", amountPaise: 100000, refundAmountPaise: 75000 })).toBe("₹750.00 will be refunded to you");
+    expect(refundText({ status: "REFUNDED", amountPaise: 100000, refundAmountPaise: 75000 })).toBe("₹750.00 was refunded to you");
+    // An older refund has no separate amount: the whole payment went back.
+    expect(refundText({ status: "REFUNDED", amountPaise: 100000, refundAmountPaise: null })).toBe("₹1,000.00 was refunded to you");
+    expect(refundText({ status: "PAID", amountPaise: 100000, refundAmountPaise: null })).toBeNull();
+    expect(refundText({ status: "REFUND_PENDING", amountPaise: 100000 })).toBeNull();
+  });
+  it("says which fee was kept", () => {
+    expect(feeKeptText({ status: "REFUND_PENDING", cancellationFeePaise: 25000 })).toBe("A cancellation fee of ₹250.00 was kept.");
+    expect(feeKeptText({ status: "PAID", cancellationFeePaise: 0 })).toBeNull();
+    expect(feeKeptText({ status: "PENDING", cancellationFeePaise: 25000 })).toBeNull();
+  });
+});
+
 describe("paymentHint and canPayNow", () => {
   const service = (over: Partial<DetailForTest> = {}): DetailForTest => ({
     status: "ASSIGNED",
@@ -94,6 +133,17 @@ describe("paymentHint and canPayNow", () => {
     expect(paymentHint(service({ status: "CANCELLED" }))).toBe("Nothing to pay – this service was cancelled.");
     expect(paymentHint(service({ status: "CANCELLED", payment: { status: "REFUND_PENDING", amountPaise: 1, method: "RAZORPAY", paidAt: null } }))).toBe("Your refund is being processed.");
     expect(paymentHint(service({ status: "CANCELLED", payment: { status: "REFUNDED", amountPaise: 1, method: "RAZORPAY", paidAt: null } }))).toBe("Your payment was refunded.");
+  });
+  it("tells the client what is refunded and what fee was kept, in rupees", () => {
+    const refund = (status: "REFUND_PENDING" | "REFUNDED") =>
+      service({ status: "CANCELLED", payment: { status, amountPaise: 100000, method: "RAZORPAY", paidAt: null, cancellationFeePaise: 25000, refundAmountPaise: 75000 } });
+    expect(paymentHint(refund("REFUND_PENDING"))).toBe("₹750.00 will be refunded to you. A cancellation fee of ₹250.00 was kept.");
+    expect(paymentHint(refund("REFUNDED"))).toBe("₹750.00 was refunded to you. A cancellation fee of ₹250.00 was kept.");
+  });
+  it("shows a cancelled service's pending cancellation fee as something to pay now, when the API offers 'pay'", () => {
+    const cancelled = service({ status: "CANCELLED", allowedActions: ["pay"], payment: { status: "PENDING", amountPaise: 15000, method: null, paidAt: null, cancellationFeePaise: 15000, refundAmountPaise: null } });
+    expect(paymentHint(cancelled)).toBe("This service was cancelled. A cancellation fee of ₹150.00 is due – you can pay it now.");
+    expect(paymentHint({ ...cancelled, allowedActions: [] })).toBe("Nothing to pay – this service was cancelled.");
   });
   it("has nothing to add for an unpaid pay-before service that can't be paid right now", () => {
     expect(paymentHint(service({ status: "IN_PROGRESS" }))).toBeNull();

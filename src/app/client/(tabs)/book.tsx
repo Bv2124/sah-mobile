@@ -1,21 +1,24 @@
 import { zodResolver } from "@hookform/resolvers/zod";
+import { randomUUID } from "expo-crypto";
 import * as Location from "expo-location";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Controller, useForm } from "react-hook-form";
 import { Switch, View } from "react-native";
 import { z } from "zod";
-import { errorMessage } from "@/api/errors";
+import { errorMessage, isApiError, isTryAgainError } from "@/api/errors";
 import { FormTextField } from "@/components/FormTextField";
+import { overnightMinutesText } from "@/components/service/bookingText";
 import { durationText } from "@/components/training/trainingText";
 import { Button, Card, DateTimeField, ErrorState, Loading, OptionPicker, Screen, Text, TextField } from "@/components/ui";
+import { SEND_BOOKING_ACTION_ID } from "@/constants/features";
 import { colors, spacing } from "@/constants/theme";
 import { useMeta } from "@/hooks/useMeta";
-import { useCreateService, useQuote } from "@/hooks/useServices";
-import type { CreateServiceInput, PaymentMode, Priority, QuoteResult, ServiceType } from "@/types/api";
+import { useCheckBooking, useCreateService, useQuote } from "@/hooks/useServices";
+import type { CreateServiceInput, PaymentMode, Priority, QuoteResult, ServiceDetail, ServiceType } from "@/types/api";
 import { applyApiError } from "@/utils/forms";
 import { formatRupees } from "@/utils/money";
-import { formatYmd, fromYmdHm, toHm, toYmd, tomorrowYmd } from "@/utils/time";
+import { earliestPickableDay, formatYmd, fromYmdHm, toHm, toYmd, tomorrowYmd } from "@/utils/time";
 
 // The form only checks that things are filled in. The API applies the booking rules and its messages are shown as they are.
 const schema = z
@@ -69,6 +72,7 @@ export default function BookTab() {
   const meta = useMeta();
   const quote = useQuote();
   const create = useCreateService();
+  const checkBooking = useCheckBooking();
   const {
     control,
     handleSubmit,
@@ -83,13 +87,23 @@ export default function BookTab() {
 
   const [checked, setChecked] = useState<{ key: string; result: QuoteResult } | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+  // The last answer was "busy, try again" (503): the message gets a Try again button.
+  const [busy, setBusy] = useState(false);
   const [locating, setLocating] = useState(false);
   const [locationNote, setLocationNote] = useState<string | null>(null);
+  // One id per booking attempt, the same on every retry until a booking succeeds (the API returns the saved service for a repeat).
+  const attemptId = useRef(randomUUID());
+  // True from the tap until the answer is in: a second tap (or a double tap) can never start a second booking.
+  const sending = useRef(false);
+  // "idle", or after a booking got no answer: "checking" whether it was made, or "unsure" when even that couldn't be checked.
+  const [verifying, setVerifying] = useState<"idle" | "checking" | "unsure">("idle");
+  const lastAttempt = useRef<{ input: CreateServiceInput; startedAt: number } | null>(null);
 
   const values = watch();
   // The price is only valid for the exact times and type that were checked.
   const currentKey = [values.type, values.serviceDate, values.startTime, values.endTime, values.overnight].join("|");
   const currentQuote = checked && checked.key === currentKey ? checked.result : null;
+  const overnightNote = overnightMinutesText(currentQuote?.overnightMinutes);
   const quoteError = (field: "startTime" | "endTime" | "overnight") => currentQuote?.errors.find((e) => e.field === field)?.message;
 
   if (meta.isPending) return <Loading label="Getting the booking form ready…" />;
@@ -172,8 +186,39 @@ export default function BookTab() {
     }
   };
 
+  const finishBooking = (serviceId: string) => {
+    reset(defaults());
+    setChecked(null);
+    setVerifying("idle");
+    lastAttempt.current = null;
+    attemptId.current = randomUUID(); // the next booking is a new attempt
+    router.push(`/client/service/${serviceId}`);
+  };
+
+  // After a booking that got no answer, look for it before offering to book again.
+  const verify = async () => {
+    const attempt = lastAttempt.current;
+    if (!attempt) {
+      setVerifying("idle");
+      return;
+    }
+    setVerifying("checking");
+    const result = await checkBooking(attempt.input, attempt.startedAt);
+    if (result.kind === "found") {
+      finishBooking(result.service.id);
+    } else if (result.kind === "not-found") {
+      setVerifying("idle");
+      setFormError("Your booking didn't go through. Nothing was booked, so you can tap Confirm booking to try again.");
+    } else {
+      setVerifying("unsure");
+    }
+  };
+
   const confirm = handleSubmit(async (v) => {
+    if (sending.current || verifying !== "idle") return;
+    sending.current = true;
     setFormError(null);
+    setBusy(false);
     const input: CreateServiceInput = {
       type: v.type as ServiceType,
       regionId: v.regionId,
@@ -187,14 +232,30 @@ export default function BookTab() {
       startTime: v.startTime,
       endTime: v.endTime,
       overnight: v.overnight,
+      ...(SEND_BOOKING_ACTION_ID ? { clientActionId: attemptId.current } : {}),
     };
+    lastAttempt.current = { input, startedAt: Date.now() };
     try {
-      const created = await create.mutateAsync(input);
-      reset(defaults());
-      setChecked(null);
-      router.push(`/client/service/${created.id}`);
+      let created: ServiceDetail;
+      try {
+        created = await create.mutateAsync(input);
+      } catch (error) {
+        // No answer: the booking may or may not have been made. The same attempt id is sent again – if the first one
+        // got through, the API answers with that same service instead of booking twice.
+        if (!(SEND_BOOKING_ACTION_ID && isApiError(error) && error.code === "NETWORK")) throw error;
+        created = await create.mutateAsync(input);
+      }
+      finishBooking(created.id);
     } catch (error) {
-      setFormError(applyApiError(error, setError, FIELDS));
+      if (isApiError(error) && error.code === "NETWORK") {
+        // Still no answer. Find out whether it went through before letting anyone book again (a fallback to the saved id).
+        await verify();
+      } else {
+        setBusy(isTryAgainError(error));
+        setFormError(applyApiError(error, setError, FIELDS));
+      }
+    } finally {
+      sending.current = false;
     }
   });
 
@@ -302,7 +363,7 @@ export default function BookTab() {
           mode="date"
           value={fromYmdHm(values.serviceDate)}
           display={formatYmd(values.serviceDate)}
-          minimumDate={fromYmdHm(toYmd(new Date()))}
+          minimumDate={earliestPickableDay()}
           onChange={(d) => setValue("serviceDate", toYmd(d), { shouldValidate: true })}
           error={errors.serviceDate?.message}
         />
@@ -326,7 +387,7 @@ export default function BookTab() {
           <View style={{ flex: 1, gap: 2 }}>
             <Text variant="label">Overnight visit</Text>
             <Text variant="small">
-              Turn on if the visit starts before 06:00, ends after 22:00, or goes past midnight. Overnight visits are priced separately.
+              Turn on if the visit starts before {m.bookingWindow.start}, ends after {m.bookingWindow.end}, or goes past midnight. Overnight visits are priced separately.
             </Text>
           </View>
           <Switch
@@ -355,6 +416,7 @@ export default function BookTab() {
             {durationText(currentQuote.durationMinutes)}
             {currentQuote.overnight ? " · overnight rate" : ""}
           </Text>
+          {overnightNote ? <Text variant="small">{overnightNote}</Text> : null}
         </Card>
       ) : null}
 
@@ -363,12 +425,25 @@ export default function BookTab() {
           {formError}
         </Text>
       ) : null}
+      {busy && formError ? <Button label="Try again" variant="secondary" onPress={() => void confirm()} disabled={verifying !== "idle"} /> : null}
+
+      {verifying !== "idle" ? (
+        <Card accessibilityLiveRegion="polite">
+          <Text variant="label">Status: checking your booking</Text>
+          <Text variant="body">
+            {verifying === "checking"
+              ? "We're checking if your booking went through…"
+              : "We couldn't tell yet if your booking went through. To avoid booking twice, please check again once you have a connection."}
+          </Text>
+          {verifying === "unsure" ? <Button label="Check again" variant="secondary" onPress={() => void verify()} /> : null}
+        </Card>
+      ) : null}
 
       <Button
         label="Confirm booking"
         onPress={() => void confirm()}
-        loading={isSubmitting || create.isPending}
-        disabled={!currentQuote?.ok}
+        loading={isSubmitting || create.isPending || verifying === "checking"}
+        disabled={!currentQuote?.ok || verifying !== "idle"}
       />
       {!currentQuote?.ok ? <Text variant="small">Check the price first. You can confirm once the times are accepted.</Text> : null}
     </Screen>

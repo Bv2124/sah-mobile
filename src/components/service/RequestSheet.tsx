@@ -1,9 +1,9 @@
 import { useState } from "react";
-import { ActivityIndicator, Keyboard, StyleSheet, View } from "react-native";
+import { Keyboard, StyleSheet, View } from "react-native";
 import { errorMessage } from "@/api/errors";
-import { Button, OptionPicker, Text, TextField } from "@/components/ui";
+import { Button, OptionPicker, SahLoaderImage, Text, TextField } from "@/components/ui";
 import { BottomSheet } from "@/components/ui/BottomSheet";
-import { colors, spacing } from "@/constants/theme";
+import { spacing } from "@/constants/theme";
 import { useMeta } from "@/hooks/useMeta";
 import { useRequestCancel, useRequestCoTech, useRequestHold } from "@/hooks/useServices";
 import {
@@ -161,7 +161,7 @@ export function RequestSheet({ kind, serviceId, serviceCode, visible, onClose }:
             </View>
           ) : (
             <View style={styles.loading}>
-              <ActivityIndicator color={colors.teal} accessibilityLabel="Loading the reasons" />
+              <SahLoaderImage size={48} />
               <Text variant="small">Loading the reasons…</Text>
             </View>
           )}

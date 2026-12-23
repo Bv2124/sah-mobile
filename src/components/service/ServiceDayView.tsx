@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Linking, RefreshControl, View } from "react-native";
+import { Linking, RefreshControl, View } from "react-native";
 import { errorMessage } from "@/api/errors";
 import { ChatButton } from "@/components/chat/ChatButton";
 import { OfflineNotice } from "@/components/OfflineNotice";
@@ -10,8 +10,9 @@ import { WorkBadges } from "@/components/service/ServiceCard";
 import { StepTracker } from "@/components/service/StepTracker";
 import { LocationSharingCard } from "@/components/track/LocationSharingCard";
 import { SyncStatusCard } from "@/components/service/SyncStatusCard";
+import { canOfferMap, isHiddenText } from "@/components/service/closedService";
 import { isNotFound, ratingText } from "@/components/service/viewHelpers";
-import { Button, Card, EmptyState, ErrorState, Loading, Screen, StatusChip, Text } from "@/components/ui";
+import { Button, Card, EmptyState, ErrorState, Loading, Screen, StatusChip, Text, useToast } from "@/components/ui";
 import { colors } from "@/constants/theme";
 import { useMeta } from "@/hooks/useMeta";
 import { useService, useServiceOffline } from "@/hooks/useServices";
@@ -24,7 +25,7 @@ export function ServiceLoadError({ error, onRetry }: { error: unknown; onRetry: 
   return (
     <Screen edges={["left", "right"]} contentStyle={{ justifyContent: "center" }}>
       {isNotFound(error) ? (
-        <EmptyState icon="search-outline" title="We couldn't find that service" message="It may have been removed, or it's no longer shared with you." />
+        <EmptyState art="house" title="We couldn't find that service" message="It may have been removed, or it's no longer shared with you." />
       ) : (
         <ErrorState message={errorMessage(error)} onRetry={onRetry} />
       )}
@@ -43,6 +44,7 @@ interface Props {
  * the day and the buttons for the next step. Refreshes by itself every 20 seconds and when pulled down.
  */
 export function ServiceDayView({ serviceId, basePath }: Props) {
+  const toast = useToast();
   const service = useService(serviceId);
   const { savedAt } = useServiceOffline(serviceId);
   const { data: meta } = useMeta();
@@ -65,7 +67,7 @@ export function ServiceDayView({ serviceId, basePath }: Props) {
 
   const openMap = () => {
     Linking.openURL(osmUrl(s.lat, s.lng)).catch(() => {
-      Alert.alert("Couldn't open the map", "Please try again, or look the address up in your maps app.");
+      toast.show("error", "Couldn't open the map. Please try again, or look the address up in your maps app.");
     });
   };
 
@@ -93,7 +95,7 @@ export function ServiceDayView({ serviceId, basePath }: Props) {
         </View>
         <Text variant="title">{labelOf(meta?.serviceTypes, s.type)}</Text>
         <Text variant="body">{formatRange(s.startAt, s.endAt)}</Text>
-        <WorkBadges service={s} />
+        <WorkBadges service={s} priorities={meta?.priorities} />
       </Card>
 
       <SyncStatusCard serviceId={s.id} />
@@ -104,7 +106,7 @@ export function ServiceDayView({ serviceId, basePath }: Props) {
         <Text variant="title" accessibilityRole="header">
           Care notes
         </Text>
-        <Text variant="body">{s.careNotes}</Text>
+        <Text variant={isHiddenText(s.careNotes) ? "small" : "body"}>{s.careNotes}</Text>
       </Card>
 
       <PendingRequests service={s} />
@@ -115,7 +117,9 @@ export function ServiceDayView({ serviceId, basePath }: Props) {
         </Text>
         <Text variant="body">{s.address}</Text>
         <Text variant="small">Region: {s.region.name}</Text>
-        <Button label="Open map" variant="secondary" accessibilityLabel="Open map for this address" onPress={openMap} />
+        {canOfferMap(s.status) ? (
+          <Button label="Open map" variant="secondary" accessibilityLabel="Open map for this address" onPress={openMap} />
+        ) : null}
       </Card>
 
       <PeopleCard service={s} />

@@ -12,6 +12,13 @@ export function syncStatusText(waiting: number, failed: number): string {
   return parts.join(" ");
 }
 
+/** The badge on a service row: what is still on this phone for that service, in words (or null when nothing is). */
+export function syncLabelFor(sync: { waiting: readonly unknown[]; failed: readonly unknown[] } | undefined): string | null {
+  if (!sync) return null;
+  if (sync.failed.length > 0) return "Couldn't sync";
+  return sync.waiting.length > 0 ? "Waiting to sync" : null;
+}
+
 /** What to say after "Sync now". */
 export function syncResultText(result: { kind: "offline" } | { kind: "done"; summary: FlushSummary }): string {
   if (result.kind === "offline") return "There's no connection right now. Your changes are saved on this phone and will be sent when you're back online.";

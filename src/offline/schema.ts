@@ -26,6 +26,12 @@ export interface Migration {
  * outbox         – actions waiting to be sent, in creation order (id). client_action_id is the id the API uses to
  *                  recognise a repeat of the same action.
  * app_cache      – data that is the same for everyone (the labels and checklist from /meta).
+ *
+ * Version 2 – services_cache.content_hash (skip rewriting a copy that hasn't changed) and accessed_at (drop the least
+ *             recently opened copies when there are too many); outbox.retried_at (when a person pressed Retry, so the
+ *             "older than 7 days" rule counts from then); checklist_drafts (a half-filled check survives the app closing).
+ * Version 3 – outbox.time_rejected (the API refused the action's `occurredAt`, so "Retry without time" is offered) and
+ *             outbox.skip_time (send it without `occurredAt`).
  */
 export const MIGRATIONS: readonly Migration[] = [
   {
@@ -56,6 +62,29 @@ export const MIGRATIONS: readonly Migration[] = [
         json TEXT NOT NULL,
         updated_at TEXT NOT NULL
       );
+    `,
+  },
+  {
+    version: 2,
+    sql: `
+      ALTER TABLE services_cache ADD COLUMN content_hash TEXT;
+      ALTER TABLE services_cache ADD COLUMN accessed_at TEXT;
+      ALTER TABLE outbox ADD COLUMN retried_at TEXT;
+      CREATE TABLE checklist_drafts (
+        user_id TEXT NOT NULL,
+        service_id TEXT NOT NULL,
+        phase TEXT NOT NULL,
+        json TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, service_id, phase)
+      );
+    `,
+  },
+  {
+    version: 3,
+    sql: `
+      ALTER TABLE outbox ADD COLUMN time_rejected INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE outbox ADD COLUMN skip_time INTEGER NOT NULL DEFAULT 0;
     `,
   },
 ];

@@ -9,7 +9,10 @@
     "userInterfaceStyle": "light",
     "ios": {
       "icon": "./assets/expo.icon",
-      "bundleIdentifier": "com.bv2124.sah"
+      "bundleIdentifier": "com.bv2124.sah",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -19,7 +22,8 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "predictiveBackGestureEnabled": false,
-      "package": "com.bv2124.sah"
+      "package": "com.bv2124.sah",
+      "allowBackup": false
     },
     "web": {
       "output": "single",
@@ -43,7 +47,8 @@
           "locationWhenInUsePermission": "S@H uses your location to fill in your address when you book, and, for technicians, to show the client you're on your way while the service screen is open."
         }
       ],
-      "expo-sqlite"
+      "expo-sqlite",
+      "expo-status-bar"
     ],
     "experiments": {
       "typedRoutes": false,

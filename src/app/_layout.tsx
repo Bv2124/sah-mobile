@@ -1,28 +1,39 @@
+import { Lora_600SemiBold, Lora_700Bold, useFonts } from "@expo-google-fonts/lora";
 import { QueryClientProvider, focusManager } from "@tanstack/react-query";
-import { Stack } from "expo-router";
+import { Stack, type ErrorBoundaryProps } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect } from "react";
 import { AppState, Platform } from "react-native";
 import { queryClient } from "@/api/queryClient";
 import { AuthProvider, useAuth } from "@/auth/AuthProvider";
-import { ErrorState, Loading, Screen } from "@/components/ui";
+import { BrandLoading, ToastProvider, WorkOverlay } from "@/components/ui";
+import { AppErrorScreen } from "@/components/AppErrorScreen";
+import { ConnectionProblemScreen } from "@/components/ConnectionProblem";
 import { colors } from "@/constants/theme";
 import { useNotificationSync } from "@/hooks/useNotifications";
 import { isOfflineRole, startOfflineRuntime } from "@/offline/runtime";
 import { SocketProvider } from "@/realtime/SocketProvider";
+
+// Keep the opening picture up until the heading font is ready, so the first screen never flashes in another font.
+void SplashScreen.preventAutoHideAsync();
+
+/**
+ * Expo Router's app-wide error boundary: if anything in the app throws while drawing, this friendly screen replaces it
+ * (instead of a blank screen) and "Try again" draws the app again. Details go to reportError, never to the person.
+ */
+export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  return <AppErrorScreen error={error} retry={retry} />;
+}
 
 // Shows a loading screen while the saved session is restored; if that can't be checked, offers a retry.
 function AppGate() {
   const { status, restoreError, retryRestore } = useAuth();
   if (status === "loading") {
     if (restoreError) {
-      return (
-        <Screen contentStyle={{ justifyContent: "center" }}>
-          <ErrorState message={restoreError.message} onRetry={retryRestore} />
-        </Screen>
-      );
+      return <ConnectionProblemScreen error={restoreError} onRetry={retryRestore} />;
     }
-    return <Loading label="Opening S@H…" />;
+    return <BrandLoading label="Opening S@H…" />;
   }
   return (
     <Stack screenOptions={{ headerShown: false }}>
@@ -67,14 +78,24 @@ export default function RootLayout() {
     return () => subscription.remove();
   }, []);
 
+  const [fontsReady, fontError] = useFonts({ Lora_600SemiBold, Lora_700Bold });
+  const ready = fontsReady || fontError !== null; // if the font can't load, carry on with the phone's own serif
+  useEffect(() => {
+    if (ready) void SplashScreen.hideAsync();
+  }, [ready]);
+  if (!ready) return null;
+
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
         <SocketProvider>
-          <StatusBar style="dark" />
-          <OfflineSync />
-          <NotificationSync />
-          <AppGate />
+          <ToastProvider>
+            <StatusBar style="dark" />
+            <OfflineSync />
+            <NotificationSync />
+            <AppGate />
+            <WorkOverlay />
+          </ToastProvider>
         </SocketProvider>
       </AuthProvider>
     </QueryClientProvider>

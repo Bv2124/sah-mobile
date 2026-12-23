@@ -30,6 +30,9 @@ export function listServices(params: { scope: ServiceScope; to?: string; cursor?
   return request<ServiceListPage>(`/services?${query.toString()}`);
 }
 
+/** The newest services first (no scope): used to check whether a booking that got no answer was made. */
+export const listLatestServices = (limit: number) => request<ServiceListPage>(`/services?limit=${encodeURIComponent(String(limit))}`);
+
 export const getService = (id: string) => request<ServiceDetail>(path(id));
 
 export const cancelService = (id: string, input: CancelServiceInput) => post<ServiceDetail>(path(id, "/cancel"), input);

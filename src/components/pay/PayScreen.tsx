@@ -97,7 +97,7 @@ export function PayScreen({ serviceId }: { serviceId: string }) {
       return (
         <Screen edges={["left", "right"]} contentStyle={styles.centered}>
           <EmptyState
-            icon="checkmark-circle-outline"
+            art="check"
             title="Payment received"
             message={`Thank you! We received ${formatRupees(state.order.amountPaise)} for ${state.order.serviceCode}.`}
             actionLabel="Back to your service"
@@ -111,7 +111,7 @@ export function PayScreen({ serviceId }: { serviceId: string }) {
       return (
         <Screen edges={["left", "right"]} contentStyle={styles.centered}>
           <EmptyState
-            icon="card-outline"
+            art="hourglass"
             title="Payment not completed"
             message={state.step === "declined" ? state.message : "You closed the payment page before paying."}
             actionLabel="Try again"
@@ -127,7 +127,7 @@ export function PayScreen({ serviceId }: { serviceId: string }) {
       return (
         <Screen edges={["left", "right"]} contentStyle={styles.centered}>
           <EmptyState
-            icon="card-outline"
+            art="toolbox"
             title="There's a problem with this payment"
             message={state.message}
             {...(state.canRestart ? { actionLabel: "Try again", onAction: () => dispatch({ type: "restart" }) } : {})}

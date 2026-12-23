@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { createCacheRepo, createOutboxRepo, type NewOutboxItem } from "../repos";
+import { createCacheRepo, createDraftRepo, createOutboxRepo, fingerprint, type NewOutboxItem } from "../repos";
 import { runMigrations } from "../schema";
 import { makeService, preCheck } from "./fixtures";
 import { openTestDb, type TestDb } from "./testDb";
@@ -15,7 +15,8 @@ beforeEach(async () => {
 afterEach(() => db.close());
 
 const cache = () => createCacheRepo(async () => db, () => clock);
-const outbox = () => createOutboxRepo(async () => db);
+const outbox = () => createOutboxRepo(async () => db, () => clock);
+const drafts = () => createDraftRepo(async () => db, () => clock);
 
 describe("cache repo", () => {
   it("saves a service and gives it back with when it was saved", async () => {
@@ -154,5 +155,113 @@ describe("outbox repo", () => {
     await outbox().clearUser("u1");
     expect(await outbox().listForUser("u1")).toEqual([]);
     expect(await outbox().listForUser("u2")).toHaveLength(1);
+  });
+});
+
+describe("cache repo: unchanged copies and the size limit", () => {
+  const savedAt = (id: string) => db.getFirstAsync<{ updated_at: string }>("SELECT updated_at FROM services_cache WHERE user_id = 'u1' AND id = ?", id);
+
+  it("gives the same text the same fingerprint and different text a different one", () => {
+    expect(fingerprint('{"a":1}')).toBe(fingerprint('{"a":1}'));
+    expect(fingerprint('{"a":1}')).not.toBe(fingerprint('{"a":2}'));
+    expect(fingerprint("")).not.toBe(fingerprint(" "));
+  });
+
+  it("does not rewrite a copy that hasn't changed, but still says when it was last confirmed", async () => {
+    const repo = cache();
+    await repo.put("u1", "svc", { n: 1 });
+    await db.runAsync("UPDATE services_cache SET json = '{\"n\":1,\"marker\":true}' WHERE id = 'svc'"); // proves the JSON column is not rewritten
+    clock = new Date("2026-12-09T09:30:00.000Z");
+    await repo.put("u1", "svc", { n: 1 });
+    const row = await db.getFirstAsync<{ json: string; updated_at: string }>("SELECT json, updated_at FROM services_cache WHERE id = 'svc'");
+    expect(row?.json).toContain("marker");
+    expect(row?.updated_at).toBe("2026-12-09T09:30:00.000Z");
+  });
+
+  it("writes the new copy when something did change", async () => {
+    const repo = cache();
+    await repo.put("u1", "svc", { n: 1 });
+    await repo.put("u1", "svc", { n: 2 });
+    expect((await repo.get("u1", "svc"))?.value).toEqual({ n: 2 });
+  });
+
+  it("keeps only the most recently used services beyond the limit, and never drops the lists", async () => {
+    const repo = createCacheRepo(async () => db, () => clock, 3);
+    await repo.put("u1", "list:upcoming", { items: [] });
+    for (const id of ["a", "b", "c"]) {
+      clock = new Date(clock.getTime() + 1000);
+      await repo.put("u1", id, { id });
+    }
+    clock = new Date(clock.getTime() + 1000);
+    await repo.get("u1", "a"); // "a" is used again, so "b" is now the oldest
+    await new Promise((resolve) => setTimeout(resolve, 0)); // the "used" mark is written without waiting
+    clock = new Date(clock.getTime() + 1000);
+    await repo.put("u1", "d", { id: "d" });
+    expect(await savedAt("b")).toBeNull();
+    for (const id of ["a", "c", "d", "list:upcoming"]) expect(await savedAt(id)).not.toBeNull();
+  });
+
+  it("applies the limit per person", async () => {
+    const repo = createCacheRepo(async () => db, () => clock, 1);
+    await repo.put("u1", "a", {});
+    await repo.put("u2", "a", {});
+    await repo.put("u2", "b", {});
+    expect(await repo.get("u1", "a")).not.toBeNull();
+    expect((await db.getAllAsync("SELECT * FROM services_cache WHERE user_id = 'u2'")).length).toBe(1);
+  });
+});
+
+describe("outbox repo: Retry", () => {
+  it("remembers when a person pressed Retry, for the 7-day rule", async () => {
+    const { id } = await outbox().insert(newItem());
+    expect((await outbox().listForUser("u1"))[0]?.retriedAt).toBeNull();
+    await outbox().markFailed(id, 1, "x");
+    clock = new Date("2026-12-10T08:00:00.000Z");
+    await outbox().reset(id);
+    expect((await outbox().listForUser("u1"))[0]?.retriedAt).toBe("2026-12-10T08:00:00.000Z");
+  });
+});
+
+describe("draft repo", () => {
+  const draft = { checked: { a: true }, notes: {}, homeConditionNote: "tidy" };
+
+  it("saves a half-filled check per person, service and phase", async () => {
+    await drafts().put("u1", "svc_1", "PRE", draft);
+    expect(await drafts().get("u1", "svc_1", "PRE")).toEqual(draft);
+    expect(await drafts().get("u1", "svc_1", "POST")).toBeNull();
+    expect(await drafts().get("u1", "svc_2", "PRE")).toBeNull();
+    expect(await drafts().get("u2", "svc_1", "PRE")).toBeNull();
+  });
+
+  it("replaces the draft when saved again", async () => {
+    await drafts().put("u1", "svc_1", "PRE", draft);
+    await drafts().put("u1", "svc_1", "PRE", { ...draft, homeConditionNote: "very tidy" });
+    expect((await drafts().get<typeof draft>("u1", "svc_1", "PRE"))?.homeConditionNote).toBe("very tidy");
+  });
+
+  it("removes one draft, or all of one person's drafts for sign-out", async () => {
+    await drafts().put("u1", "svc_1", "PRE", draft);
+    await drafts().put("u1", "svc_1", "POST", draft);
+    await drafts().put("u2", "svc_1", "PRE", draft);
+    await drafts().remove("u1", "svc_1", "PRE");
+    expect(await drafts().get("u1", "svc_1", "PRE")).toBeNull();
+    expect(await drafts().get("u1", "svc_1", "POST")).not.toBeNull();
+    await drafts().clearUser("u1");
+    expect(await drafts().get("u1", "svc_1", "POST")).toBeNull();
+    expect(await drafts().get("u2", "svc_1", "PRE")).not.toBeNull();
+  });
+
+  it("forgets drafts nobody touched for a long time", async () => {
+    await drafts().put("u1", "old", "PRE", draft);
+    clock = new Date("2027-01-20T08:00:00.000Z");
+    await drafts().put("u1", "recent", "PRE", draft);
+    expect(await drafts().pruneUser("u1", "2026-12-20T00:00:00.000Z")).toBe(1);
+    expect(await drafts().get("u1", "old", "PRE")).toBeNull();
+    expect(await drafts().get("u1", "recent", "PRE")).not.toBeNull();
+  });
+
+  it("treats a damaged draft as no draft", async () => {
+    await db.runAsync("INSERT INTO checklist_drafts (user_id, service_id, phase, json, updated_at) VALUES ('u1', 's', 'PRE', '{bad', 'x')");
+    expect(await drafts().get("u1", "s", "PRE")).toBeNull();
   });
 });

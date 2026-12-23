@@ -68,11 +68,13 @@ function PauseRequestCard({ service, request }: { service: ServiceDetail; reques
 
 /**
  * Requests on this service that are waiting for an answer. The client sees a pause request with Approve and Decline;
- * everyone else sees a read-only note saying who the request is waiting for. Nothing when none are waiting.
+ * the person leading the service sees a read-only note saying who the request is waiting for. Nothing when none are
+ * waiting, and nothing for a co-technician.
  */
 export function PendingRequests({ service }: { service: ServiceDetail }) {
   const { data: meta } = useMeta();
-  if (service.pendingRequests.length === 0) return null;
+  // A co-technician sees no requests (docs/SPEC.md §6): the API sends none, and a copy saved before that rule shows none either.
+  if (service.pendingRequests.length === 0 || service.myRole === "CO_TECH") return null;
 
   if (service.myRole === "CLIENT") {
     // A client only ever answers pause requests.

@@ -10,11 +10,11 @@ const tables = async () =>
   (await db.getAllAsync<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")).map((t) => t.name);
 
 describe("runMigrations", () => {
-  it("creates the three tables on a new phone and records the version", async () => {
+  it("creates the tables on a new phone and records the version", async () => {
     db = openTestDb();
     expect(await version()).toBe(0);
     await runMigrations(db);
-    expect(await tables()).toEqual(["app_cache", "outbox", "services_cache"]);
+    expect(await tables()).toEqual(["app_cache", "checklist_drafts", "outbox", "services_cache"]);
     expect(await version()).toBe(MIGRATIONS[MIGRATIONS.length - 1]!.version);
   });
 
@@ -40,6 +40,20 @@ describe("runMigrations", () => {
     expect(row).toMatchObject({ client_action_id: "a", note: null });
   });
 
+  it("upgrades a phone that has version 1 without losing what it saved", async () => {
+    db = openTestDb();
+    await runMigrations(db, MIGRATIONS.slice(0, 1));
+    await db.runAsync("INSERT INTO services_cache (user_id, id, json, updated_at) VALUES ('u', 's', '{}', '2026-12-09T00:00:00.000Z')");
+    await db.runAsync(
+      "INSERT INTO outbox (client_action_id, user_id, service_id, type, payload_json, created_at) VALUES ('a', 'u', 's', 'start', '{}', '2026-12-09T00:00:00.000Z')",
+    );
+    await runMigrations(db);
+    expect(await version()).toBe(MIGRATIONS[MIGRATIONS.length - 1]!.version);
+    expect(await db.getFirstAsync("SELECT json, content_hash, accessed_at FROM services_cache")).toMatchObject({ json: "{}", content_hash: null, accessed_at: null });
+    expect(await db.getFirstAsync("SELECT client_action_id, retried_at FROM outbox")).toMatchObject({ client_action_id: "a", retried_at: null });
+    expect(await db.getFirstAsync("SELECT time_rejected, skip_time FROM outbox")).toMatchObject({ time_rejected: 0, skip_time: 0 });
+  });
+
   it("runs migrations in version order whatever order they are listed in", async () => {
     db = openTestDb();
     const first: Migration = { version: 1, sql: "CREATE TABLE one (id INTEGER);" };
@@ -52,9 +66,10 @@ describe("runMigrations", () => {
   it("undoes a migration that fails halfway and keeps the version, so the next start can try again", async () => {
     db = openTestDb();
     await runMigrations(db);
-    const broken: Migration = { version: 2, sql: "CREATE TABLE half_done (id INTEGER); THIS IS NOT SQL;" };
+    const latest = MIGRATIONS[MIGRATIONS.length - 1]!.version;
+    const broken: Migration = { version: latest + 1, sql: "CREATE TABLE half_done (id INTEGER); THIS IS NOT SQL;" };
     await expect(runMigrations(db, [...MIGRATIONS, broken])).rejects.toThrow();
-    expect(await version()).toBe(1);
+    expect(await version()).toBe(latest);
     expect(await tables()).not.toContain("half_done");
   });
 });

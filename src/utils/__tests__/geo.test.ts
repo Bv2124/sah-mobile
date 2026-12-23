@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { MIN_GAP_MS, SHARE_DISTANCE_M, SHARE_EVERY_MS, distanceMeters, shouldSend, toFix, type Fix } from "../geo";
+import { MIN_GAP_MS, SHARE_DISTANCE_M, SHARE_EVERY_MS, WATCHER_SILENT_MS, distanceMeters, shouldFallbackPoll, shouldSend, toFix, type Fix } from "../geo";
 
 const fix = (lat: number, lng: number, at: number): Fix => ({ lat, lng, accuracy: 10, at });
 
@@ -76,5 +76,29 @@ describe("toFix", () => {
     expect(toFix({ latitude: 91, longitude: 2, accuracy: 5 }, 0)).toBeNull();
     expect(toFix({ latitude: 1, longitude: -181, accuracy: 5 }, 0)).toBeNull();
     expect(toFix({ latitude: 1, longitude: Number.POSITIVE_INFINITY, accuracy: 5 }, 0)).toBeNull();
+  });
+});
+
+describe("shouldFallbackPoll", () => {
+  const t0 = 1_000_000;
+
+  it("leaves everything to the watcher while it keeps reporting", () => {
+    expect(shouldFallbackPoll(t0 + 10_000, t0, null)).toBe(false);
+    expect(shouldFallbackPoll(t0 + WATCHER_SILENT_MS, t0, null)).toBe(false);
+  });
+
+  it("reads the position directly once the watcher has been silent for more than a minute", () => {
+    expect(shouldFallbackPoll(t0 + WATCHER_SILENT_MS + 1, t0, null)).toBe(true);
+  });
+
+  it("spaces fallback reads 30 seconds apart while the watcher stays silent", () => {
+    const now = t0 + 120_000;
+    expect(shouldFallbackPoll(now, t0, now - 10_000)).toBe(false);
+    expect(shouldFallbackPoll(now, t0, now - SHARE_EVERY_MS)).toBe(true);
+  });
+
+  it("goes back to the watcher as soon as it reports again", () => {
+    const now = t0 + 120_000;
+    expect(shouldFallbackPoll(now, now - 5_000, now - 40_000)).toBe(false);
   });
 });

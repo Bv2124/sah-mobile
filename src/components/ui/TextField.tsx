@@ -1,3 +1,4 @@
+import { Ionicons } from "@expo/vector-icons";
 import { useState, type ComponentProps, type ComponentRef } from "react";
 import { Pressable, StyleSheet, TextInput, View } from "react-native";
 import { MIN_TOUCH, colors, fontSize, radius, spacing } from "@/constants/theme";
@@ -15,18 +16,27 @@ type TextFieldProps = ComponentProps<typeof TextInput> & {
   secure?: boolean;
 };
 
-export function TextField({ label, hint, error, secure = false, style, ...props }: TextFieldProps) {
+export function TextField({ label, hint, error, secure = false, style, onFocus, onBlur, ...props }: TextFieldProps) {
   const [revealed, setRevealed] = useState(false);
+  const [focused, setFocused] = useState(false);
   return (
     <View style={styles.wrap}>
       <Text variant="label" accessibilityElementsHidden importantForAccessibility="no">{label}</Text>
-      <View style={[styles.inputRow, error ? styles.inputError : null]}>
+      <View style={[styles.inputRow, focused ? styles.inputFocused : null, error ? styles.inputError : null]}>
         <TextInput
           accessibilityLabel={label}
           accessibilityHint={error ?? hint}
           placeholderTextColor={colors.textMuted}
           secureTextEntry={secure && !revealed}
           style={[styles.input, style]}
+          onFocus={(e) => {
+            setFocused(true);
+            onFocus?.(e);
+          }}
+          onBlur={(e) => {
+            setFocused(false);
+            onBlur?.(e);
+          }}
           {...props}
         />
         {secure ? (
@@ -37,16 +47,17 @@ export function TextField({ label, hint, error, secure = false, style, ...props 
             hitSlop={8}
             style={styles.toggle}
           >
-            <Text variant="label" style={{ color: colors.teal }}>
-              {revealed ? "Hide" : "Show"}
-            </Text>
+            <Ionicons name={revealed ? "eye-off-outline" : "eye-outline"} size={22} color={colors.teal} />
           </Pressable>
         ) : null}
       </View>
       {error ? (
-        <Text variant="error" accessibilityLiveRegion="polite">
-          {error}
-        </Text>
+        <View style={styles.errorRow}>
+          <Ionicons name="alert-circle" size={16} color={colors.errorText} accessibilityElementsHidden importantForAccessibility="no" />
+          <Text variant="error" accessibilityLiveRegion="polite" style={{ flexShrink: 1 }}>
+            {error}
+          </Text>
+        </View>
       ) : hint ? (
         <Text variant="small">{hint}</Text>
       ) : null}
@@ -62,10 +73,12 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.teal,
-    borderRadius: radius.md,
-    minHeight: MIN_TOUCH,
+    borderRadius: radius.lg,
+    minHeight: MIN_TOUCH + 4,
   },
+  inputFocused: { borderColor: colors.ink, borderWidth: 2 },
   inputError: { borderColor: colors.heart, borderWidth: 2 },
-  input: { flex: 1, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, fontSize: fontSize.body, color: colors.text },
+  errorRow: { flexDirection: "row", alignItems: "center", gap: spacing.xs },
+  input: { flex: 1, paddingHorizontal: spacing.lg, paddingVertical: spacing.sm, fontSize: fontSize.body, color: colors.text },
   toggle: { minHeight: MIN_TOUCH, minWidth: MIN_TOUCH, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.sm },
 });

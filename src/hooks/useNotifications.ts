@@ -7,6 +7,7 @@ import {
   type NotificationPages,
 } from "@/components/notifications/notificationModel";
 import { useIsLive, useOnConnected, useSocketEvent } from "@/realtime/hooks";
+import { MAX_LIST_PAGES, useRestartIfTrimmed } from "./boundedPages";
 
 /** Every notification query starts with this, so one `invalidateQueries` refreshes the list and the bell together. */
 const ALL = ["notifications"] as const;
@@ -18,14 +19,17 @@ const COUNT_POLL_MS = 60_000;
 
 /** The person's notifications, newest first, a page at a time. */
 export function useNotificationList() {
-  return useInfiniteQuery({
+  const query = useInfiniteQuery({
     queryKey: LIST,
     queryFn: ({ pageParam }) => listNotifications(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
     // Opening the screen always checks for what came while it was closed.
     staleTime: 0,
+    maxPages: MAX_LIST_PAGES,
   });
+  const refetch = useRestartIfTrimmed(LIST, query.refetch);
+  return { ...query, refetch: refetch as typeof query.refetch };
 }
 
 /** The number on the bell. */
@@ -45,6 +49,7 @@ export function useMarkNotificationRead() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => markNotificationRead(id),
+    meta: { silent: true }, // a quiet background change: no page-wide loader
     onSuccess: (updated) => {
       queryClient.setQueryData<NotificationPages>(LIST, (data) => markReadInPages(data, updated.id, updated.readAt ?? new Date().toISOString()));
       void queryClient.invalidateQueries({ queryKey: COUNT });
@@ -56,6 +61,7 @@ export function useMarkAllNotificationsRead() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: markAllNotificationsRead,
+    meta: { silent: true },
     onSuccess: () => {
       queryClient.setQueryData<NotificationPages>(LIST, (data) => markAllReadInPages(data, new Date().toISOString()));
       queryClient.setQueryData(COUNT, { count: 0 });

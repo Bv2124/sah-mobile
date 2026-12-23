@@ -2,7 +2,7 @@
 // The SQL itself lives in schema.ts and repos.ts (pure, tested in node).
 import * as SQLite from "expo-sqlite";
 import { Platform } from "react-native";
-import { createCacheRepo, createOutboxRepo } from "./repos";
+import { createCacheRepo, createDraftRepo, createOutboxRepo } from "./repos";
 import { runMigrations, type SqlDb } from "./schema";
 
 const DB_NAME = "sah-offline.db";
@@ -28,3 +28,4 @@ export function getDb(): Promise<SqlDb> {
 
 export const cacheRepo = createCacheRepo(getDb);
 export const outboxRepo = createOutboxRepo(getDb);
+export const draftRepo = createDraftRepo(getDb);

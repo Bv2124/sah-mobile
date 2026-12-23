@@ -22,7 +22,7 @@ function PayoutCard({ item, onOpen }: { item: PayoutItem; onOpen: () => void }) 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={[item.service.code, typeLabel, when, formatRupees(item.amountPaise), status, item.paidAt ? `Paid ${formatDateTime(item.paidAt)}` : ""].filter(Boolean).join(", ")}
+      accessibilityLabel={[item.service.code, typeLabel, when, formatRupees(item.amountPaise), status, item.statusNote ?? "", item.paidAt ? `Paid ${formatDateTime(item.paidAt)}` : ""].filter(Boolean).join(", ")}
       onPress={onOpen}
       style={({ pressed }) => [styles.card, pressed && styles.pressed]}
     >
@@ -36,6 +36,7 @@ function PayoutCard({ item, onOpen }: { item: PayoutItem; onOpen: () => void }) 
         <Badge label={status} tone={payoutTone(item.status)} />
         {item.paidAt ? <Text variant="small">{`Paid ${formatDateTime(item.paidAt)}`}</Text> : null}
       </View>
+      {item.statusNote ? <Text variant="small">{item.statusNote}</Text> : null}
     </Pressable>
   );
 }
@@ -76,7 +77,7 @@ export function PayoutsView({ basePath }: { basePath: "/technician" | "/trainee"
           }}
           ListEmptyComponent={
             <EmptyState
-              icon="wallet-outline"
+              art="armchair"
               title="No payouts yet"
               message="When you complete a service, what you earn for it appears here."
             />

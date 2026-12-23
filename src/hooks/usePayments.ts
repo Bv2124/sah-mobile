@@ -1,5 +1,5 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { createPaymentOrder, listPayments, listPayouts, verifyPayment } from "@/api/payments";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { createPaymentOrder, getCancelPreview, listPayments, listPayouts, verifyPayment } from "@/api/payments";
 import type { PaymentProof, ServiceDetail } from "@/types/api";
 
 /** The client's payments. "to-pay" asks only for the unpaid ones; "all" is everything. */
@@ -42,5 +42,20 @@ export function useVerifyPayment(serviceId: string) {
       void queryClient.invalidateQueries({ queryKey: ["services"] });
       void queryClient.invalidateQueries({ queryKey: ["payments"] });
     },
+  });
+}
+
+/**
+ * The cancellation fee for the chosen reason, fetched again whenever the reason changes (the fee depends on it) and never
+ * reused from an earlier look: the fee also depends on the time. Only runs while `enabled` (a reason is chosen).
+ */
+export function useCancelPreview(serviceId: string, reason: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ["cancel-preview", serviceId, reason],
+    queryFn: () => getCancelPreview(serviceId, reason),
+    enabled: enabled && reason !== "",
+    staleTime: 0,
+    gcTime: 0,
+    retry: 1,
   });
 }

@@ -142,3 +142,15 @@ describe("stale tokens and refresh timeouts", () => {
     expect(await tokenStore.getRefreshToken()).toBe("r1");
   });
 });
+
+describe("answers that say nothing about the session", () => {
+  it("a 404 from the refresh call keeps the tokens and does not end the session", async () => {
+    mockFetch({ "/auth/me": [unauth], "/auth/refresh": [() => ({ status: 404, json: {} })] });
+    const ended = vi.fn();
+    const stop = onSessionEnded(ended);
+    await expect(request("/auth/me")).rejects.toMatchObject({ status: 404 });
+    stop();
+    expect(await tokenStore.getRefreshToken()).toBe("r1");
+    expect(ended).not.toHaveBeenCalled();
+  });
+});

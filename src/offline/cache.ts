@@ -7,8 +7,10 @@ import type { CacheMarks } from "./store";
 
 export interface FetchDeps {
   online(): boolean;
-  repo: Pick<CacheRepo, "put" | "get" | "putShared" | "getShared">;
+  repo: Pick<CacheRepo, "put" | "get" | "putShared" | "getShared" | "remove">;
   marks: CacheMarks;
+  /** False once this person has signed out: an answer that arrives late is not saved for them. */
+  mayKeep?(userId: string): boolean;
 }
 
 const isNoConnection = (error: unknown) => isApiError(error) && (error.code === "NETWORK" || error.status === undefined);
@@ -28,8 +30,10 @@ export async function networkFirst<T>(
   const { userId, id, load, shared = false } = options;
   if (userId === null && !shared) return load();
 
-  const save = (value: T) =>
-    (shared ? deps.repo.putShared(id, value) : deps.repo.put(userId as string, id, value)).catch(() => undefined);
+  const save = async (value: T) => {
+    if (!shared && deps.mayKeep?.(userId as string) === false) return;
+    await (shared ? deps.repo.putShared(id, value) : deps.repo.put(userId as string, id, value)).catch(() => undefined);
+  };
   const read = () => (shared ? deps.repo.getShared<T>(id) : deps.repo.get<T>(userId as string, id));
 
   let failure: unknown = new ApiError("NETWORK", NETWORK_MESSAGE);
@@ -40,6 +44,10 @@ export async function networkFirst<T>(
       await save(value);
       return value;
     } catch (error) {
+      // Gone, or no longer this person's to see: the saved copy (address, phone, care notes) goes too.
+      if (!shared && isApiError(error) && error.code === "NOT_FOUND") {
+        await deps.repo.remove(userId as string, id).catch(() => undefined);
+      }
       if (!isNoConnection(error)) throw error;
       failure = error;
     }

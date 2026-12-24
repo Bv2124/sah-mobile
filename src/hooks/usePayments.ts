@@ -1,27 +1,34 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createPaymentOrder, getCancelPreview, listPayments, listPayouts, verifyPayment } from "@/api/payments";
 import type { PaymentProof, ServiceDetail } from "@/types/api";
+import { MAX_LIST_PAGES, useRestartIfTrimmed } from "./boundedPages";
 
 /** The client's payments. "to-pay" asks only for the unpaid ones; "all" is everything. */
 export type PaymentScope = "to-pay" | "all";
 
 export function usePaymentList(scope: PaymentScope) {
-  return useInfiniteQuery({
+  const query = useInfiniteQuery({
     queryKey: ["payments", scope],
     queryFn: ({ pageParam }) => listPayments({ ...(scope === "to-pay" ? { status: "PENDING" as const } : {}), cursor: pageParam }),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    maxPages: MAX_LIST_PAGES,
   });
+  const refetch = useRestartIfTrimmed(["payments", scope], query.refetch);
+  return { ...query, refetch: refetch as typeof query.refetch };
 }
 
 /** The technician's (or trainee's) payouts, newest first. */
 export function usePayoutList() {
-  return useInfiniteQuery({
+  const query = useInfiniteQuery({
     queryKey: ["payouts"],
     queryFn: ({ pageParam }) => listPayouts(pageParam),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last) => last.nextCursor ?? undefined,
+    maxPages: MAX_LIST_PAGES,
   });
+  const refetch = useRestartIfTrimmed(["payouts"], query.refetch);
+  return { ...query, refetch: refetch as typeof query.refetch };
 }
 
 /** Asks for the order Checkout pays. Safe to repeat: the server hands back the same order. */

@@ -1,7 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as authApi from "@/api/auth";
-import { onSessionEnded } from "@/api/client";
+import { getValidAccessToken, onSessionEnded } from "@/api/client";
 import { isApiError, type ApiError } from "@/api/errors";
 import { OFFLINE_SUPPORTED } from "@/offline/db";
 import { isOnline, watchConnection } from "@/offline/network";
@@ -100,10 +100,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setStatus("signedIn");
       } catch (error) {
         if (cancelled) return;
-        if (
-          isApiError(error) &&
-          (error.code === "NETWORK" || error.status === undefined || error.status >= 500 || error.status === 429)
-        ) {
+        // Only a real "not signed in" answer ends the session; anything else keeps it (and unsent work).
+        if (isApiError(error) && error.status !== 401 && error.code !== "ACCOUNT_DISABLED") {
           // S@H can't be reached. A technician or trainee goes on from what was saved on this phone.
           const saved = OFFLINE_SUPPORTED ? await tokenStore.getSavedUser() : null;
           if (cancelled) return;
@@ -197,10 +195,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         endSession();
       },
       changePassword: async (input) => {
+        // Fresh access token first: a refresh in the middle of the change would swap the refresh token we name.
+        await getValidAccessToken();
         await authApi.changePassword(input, await tokenStore.getRefreshToken());
+        if (user?.mustChangePassword) {
+          const changed: User = { ...user, mustChangePassword: false };
+          await rememberUser(changed);
+          queryClient.clear(); // nothing asked for while held back is worth keeping
+          setUser(changed);
+        }
       },
     }),
-    [status, user, restoreError, signedOutNotice, acceptSignIn, endSession],
+    [status, user, restoreError, signedOutNotice, acceptSignIn, endSession, queryClient],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

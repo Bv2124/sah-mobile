@@ -46,3 +46,12 @@ describe("refreshAfterReconnect", () => {
     for (const call of client.invalidateQueries.mock.calls) expect((call[0] as { queryKey?: unknown }).queryKey).toBeTruthy();
   });
 });
+
+describe("chats after a reconnect", () => {
+  it("are marked stale without reloading every page", () => {
+    const client = { invalidateQueries: vi.fn() };
+    refreshAfterReconnect(client);
+    expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["chat"], refetchType: "none" });
+    expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["services"] });
+  });
+});

@@ -494,3 +494,17 @@ describe("SyncEngine: giving up", () => {
     expect((await t.engine.flush()).sent).toBe(1);
   });
 });
+
+describe("signing out while sending", () => {
+  it("sends nothing more for the person who signed out", async () => {
+    const t = await setup();
+    await t.add("start", "svc_1");
+    await t.add("start", "svc_2");
+    t.onSent.mockImplementationOnce(() => {
+      t.ctx.userId = null;
+    });
+    const summary = await t.engine.flush({ force: true });
+    expect(summary.sent).toBe(1);
+    expect(await t.list()).toHaveLength(1);
+  });
+});

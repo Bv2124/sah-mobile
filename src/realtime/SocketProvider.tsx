@@ -38,7 +38,7 @@ export function SocketProvider({ children }: { children: ReactNode }) {
   const { status: authStatus, user } = useAuth();
   const queryClient = useQueryClient();
   const [store] = useState(createConnectionStore);
-  const userId = authStatus === "signedIn" ? (user?.id ?? null) : null;
+  const userId = authStatus === "signedIn" && !user?.mustChangePassword ? (user?.id ?? null) : null;
 
   useEffect(() => {
     if (userId === null) return;

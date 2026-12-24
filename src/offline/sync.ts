@@ -180,6 +180,7 @@ export class SyncEngine {
     const held = new Set(items.filter((item) => item.status === "failed").map((item) => item.serviceId));
 
     for (const item of items) {
+      if (this.deps.userId() !== userId) break; // signed out while sending: the rest is not sent
       if (item.status !== "pending") continue;
       if (held.has(item.serviceId)) {
         continue;

@@ -65,6 +65,12 @@
   "overrides": {
     "engine.io-client": {
       "ws": "~8.23.1"
+    },
+    "react-native-svg": {
+      "css-select": "^7.0.0"
+    },
+    "@expo/fingerprint": {
+      "minimatch": "^11.0.11"
     }
   }
 }

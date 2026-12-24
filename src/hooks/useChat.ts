@@ -65,6 +65,7 @@ export function useChatThread(serviceId: string) {
   // if far too much was missed, the whole history is loaded again.
   useOnConnected(() => {
     if (serviceId.length === 0) return;
+    if (history.data === undefined) void refetchHistory(); // nothing loaded yet (opened without a signal)
     catchUpMessages(
       { fetchFirst: () => getMessages(serviceId), fetchAfter: (afterId) => getMessagesAfter(serviceId, afterId) },
       newestId.current,

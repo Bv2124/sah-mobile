@@ -17,6 +17,8 @@ export interface User {
   role: Role;
   regionId: string | null;
   region: { id: string; name: string } | null;
+  /** Present (true) only while they are still on the temporary password staff gave them. */
+  mustChangePassword?: boolean;
 }
 
 export interface AuthResult {

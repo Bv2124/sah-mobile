@@ -111,9 +111,10 @@ export async function refreshSession(): Promise<AuthResult | null> {
   const { response } = await send("/auth/refresh", { method: "POST", body: { refreshToken }, auth: false });
   const body = await readJson(response);
   if (!response.ok) {
-    // Server trouble or "too many attempts": the refresh token may still be good, so keep it and let the caller retry.
-    if (response.status >= 500 || response.status === 429) throw toApiError(response, body);
-    return null; // other 4xx: the refresh token is no longer valid
+    const error = toApiError(response, body);
+    if (response.status === 401 || error.code === "ACCOUNT_DISABLED") return null; // the session is over
+    // Anything else (server trouble, a proxy, "too many attempts") says nothing about the token: keep it.
+    throw error;
   }
   const result = body as AuthResult;
   await tokenStore.setTokens({ accessToken: result.accessToken, refreshToken: result.refreshToken });

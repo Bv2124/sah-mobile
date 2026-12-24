@@ -25,7 +25,7 @@ export const AFTER_RECONNECT_KEYS: readonly QueryKey[] = [
 export const MONEY_KEYS: readonly QueryKey[] = [["payments"], ["payouts"]];
 
 export interface Invalidator {
-  invalidateQueries(filters: { queryKey: QueryKey }): unknown;
+  invalidateQueries(filters: { queryKey: QueryKey; refetchType?: "none" }): unknown;
 }
 
 /** Collects "refresh this" requests and runs each distinct one once, `delayMs` after the most recent request (trailing debounce). */
@@ -67,5 +67,8 @@ export const listRefresh = createCoalescer(queryClient);
 
 /** Refreshes the things that matter after the connection came back, once each. */
 export function refreshAfterReconnect(client: Invalidator = queryClient): void {
-  for (const queryKey of AFTER_RECONNECT_KEYS) void client.invalidateQueries({ queryKey });
+  // An open chat fetches just the messages it missed (useChat), so chats are only marked stale, not reloaded page by page.
+  for (const queryKey of AFTER_RECONNECT_KEYS) {
+    void client.invalidateQueries(queryKey[0] === "chat" ? { queryKey, refetchType: "none" } : { queryKey });
+  }
 }

@@ -88,6 +88,12 @@ export function createCacheRepo(getDb: GetDb, now: () => Date = () => new Date()
       if (!isList(id)) await trim(userId);
     },
 
+    /** Forgets one saved service or list. */
+    async remove(userId: string, id: string): Promise<void> {
+      const db = await getDb();
+      await db.runAsync("DELETE FROM services_cache WHERE user_id = ? AND id = ?", userId, id);
+    },
+
     async get<T>(userId: string, id: string): Promise<CachedValue<T> | null> {
       const db = await getDb();
       const row = await db.getFirstAsync<{ json: string; updated_at: string }>(

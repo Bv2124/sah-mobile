@@ -27,6 +27,8 @@ export const marks = createCacheMarks();
 export const outboxStore = createStore<readonly OutboxItem[]>([]);
 
 let activeUserId: string | null = null;
+/** People whose saved data was just cleared: late answers must not put it back. */
+const signedOut = new Set<string>();
 
 async function refreshOutbox(): Promise<void> {
   if (activeUserId === null || !OFFLINE_SUPPORTED) {
@@ -42,7 +44,7 @@ async function refreshOutbox(): Promise<void> {
 
 // ─── Fetching with a saved copy ─────────────────────────────────────
 
-const fetchDeps: FetchDeps = { online: isOnline, repo: cacheRepo, marks };
+const fetchDeps: FetchDeps = { online: isOnline, repo: cacheRepo, marks, mayKeep: (id) => !signedOut.has(id) };
 
 /** One service. `userId` null = don't save it for offline use (for example a client's). */
 export function fetchService(userId: string | null, id: string): Promise<ServiceDetail> {
@@ -96,6 +98,7 @@ function sendAction(action: SendableAction): Promise<ServiceDetail> {
 
 /** A service came back from the API (an action went through): show it, save it, refresh the lists. */
 async function keepFresh(userId: string, service: ServiceDetail): Promise<void> {
+  if (signedOut.has(userId)) return;
   queryClient.setQueryData(["service", service.id], service);
   marks.clear(service.id);
   listRefresh.later(["services"]); // a burst of synced actions refreshes the lists once
@@ -197,6 +200,7 @@ export type SyncNowResult = { kind: "offline" } | { kind: "done"; summary: Flush
  */
 export function startOfflineRuntime(userId: string): () => void {
   if (!OFFLINE_SUPPORTED) return () => undefined;
+  signedOut.delete(userId);
   activeUserId = userId;
   void refreshOutbox();
   const cutoff = new Date(Date.now() - KEEP_SAVED_DAYS * 24 * 3600_000).toISOString();
@@ -239,6 +243,7 @@ export async function clearOfflineData(userId: string): Promise<number> {
   if (!OFFLINE_SUPPORTED) return 0;
   // Stop sending and saving for this person first, so nothing in flight writes after the clean-up.
   if (activeUserId === userId) activeUserId = null;
+  signedOut.add(userId);
   let discarded = 0;
   try {
     discarded = (await outboxRepo.listForUser(userId)).length;

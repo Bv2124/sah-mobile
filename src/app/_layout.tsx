@@ -1,4 +1,6 @@
-import { Lora_600SemiBold, Lora_700Bold, useFonts } from "@expo-google-fonts/lora";
+import { Lora_600SemiBold } from "@expo-google-fonts/lora/600SemiBold";
+import { Lora_700Bold } from "@expo-google-fonts/lora/700Bold";
+import { useFonts } from "@expo-google-fonts/lora/useFonts";
 import { QueryClientProvider, focusManager } from "@tanstack/react-query";
 import { Stack, type ErrorBoundaryProps } from "expo-router";
 import * as SplashScreen from "expo-splash-screen";
@@ -9,6 +11,7 @@ import { queryClient } from "@/api/queryClient";
 import { AuthProvider, useAuth } from "@/auth/AuthProvider";
 import { BrandLoading, ToastProvider, WorkOverlay } from "@/components/ui";
 import { AppErrorScreen } from "@/components/AppErrorScreen";
+import { FirstPasswordScreen } from "@/components/FirstPasswordScreen";
 import { ConnectionProblemScreen } from "@/components/ConnectionProblem";
 import { colors } from "@/constants/theme";
 import { useNotificationSync } from "@/hooks/useNotifications";
@@ -28,13 +31,15 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 
 // Shows a loading screen while the saved session is restored; if that can't be checked, offers a retry.
 function AppGate() {
-  const { status, restoreError, retryRestore } = useAuth();
+  const { status, user, restoreError, retryRestore } = useAuth();
   if (status === "loading") {
     if (restoreError) {
       return <ConnectionProblemScreen error={restoreError} onRetry={retryRestore} />;
     }
     return <BrandLoading label="Opening S@H…" />;
   }
+  // Nothing else works on a temporary password (the API refuses it), so that screen stands in for the whole app.
+  if (status === "signedIn" && user?.mustChangePassword) return <FirstPasswordScreen />;
   return (
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen
@@ -55,7 +60,7 @@ function AppGate() {
 // app comes to the front, and once a minute – for as long as they are signed in.
 function OfflineSync() {
   const { user } = useAuth();
-  const userId = user && isOfflineRole(user.role) ? user.id : null;
+  const userId = user && !user.mustChangePassword && isOfflineRole(user.role) ? user.id : null;
   useEffect(() => {
     if (userId === null) return;
     return startOfflineRuntime(userId);

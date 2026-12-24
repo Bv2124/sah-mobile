@@ -186,3 +186,21 @@ describe("prefetchDetails", () => {
     t.db.close();
   });
 });
+
+describe("saved copies that must go", () => {
+  it("removes the saved copy when the API says the service is no longer there", async () => {
+    const t = await setup();
+    await t.repo.put("u1", "svc_1", makeService());
+    const gone = (): Promise<ServiceDetail> => Promise.reject(new ApiError("NOT_FOUND", "Not found.", undefined, 404));
+    await expect(networkFirst(t.deps, { userId: "u1", id: "svc_1", load: gone })).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(await t.repo.get("u1", "svc_1")).toBeNull();
+    t.db.close();
+  });
+
+  it("does not save an answer that arrives after the person signed out", async () => {
+    const t = await setup();
+    await networkFirst({ ...t.deps, mayKeep: () => false }, { userId: "u1", id: "svc_1", load: async () => makeService() });
+    expect(await t.repo.get("u1", "svc_1")).toBeNull();
+    t.db.close();
+  });
+});
